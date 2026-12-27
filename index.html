@@ -52,7 +52,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 440px;gap:16px;padding:16p
 #canvas{position:absolute;left:0;top:0;transform-origin:0 0;padding:48px 56px;width:max-content}
 #canvas.anim{transition:transform .45s cubic-bezier(.2,.8,.2,1)}
 #svg{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
-.gen{display:flex;gap:44px;justify-content:center;margin-bottom:84px;position:relative;z-index:1;width:max-content;min-width:100%}
+.gen{display:flex;gap:0;justify-content:flex-start;margin-bottom:84px;position:relative;z-index:1;width:max-content}
 .gen:last-child{margin-bottom:0}
 .paar{display:flex;gap:34px}
 .karte{position:relative;display:flex;align-items:center;gap:12px;width:226px;padding:10px 12px;border-radius:18px;background:var(--card);border:1.5px solid var(--line);box-shadow:var(--shadow);cursor:pointer;transition:transform .18s,box-shadow .18s,border-color .18s;text-align:left}
@@ -332,9 +332,28 @@ function sichtbar(){if(!linie||!sel||!P(sel))return D.p;const s=new Set();
  auf(sel);ab(sel);P(sel).partner.forEach(auf);[...s].forEach(id=>P(id).partner.forEach(q=>s.add(q)));return D.p.filter(p=>s.has(p.id))}
 function banner(){const b=$('#banner');b.hidden=!(linie&&sel&&P(sel));if(b.hidden)return;
  b.innerHTML=`<span>Direkte Linie von <b>${esc(rufName(P(sel)))}</b></span><button class="btn s p" id="alle">Ganzen Baum zeigen</button>`;$('#alle').onclick=()=>{linie=false;render(true)}}
+// Kinder möglichst mittig unter die Eltern setzen (Eltern über den Kindern, Paare als Einheit)
+function pav(y){const b=[];y.forEach(v=>{b.push({s:v,n:1});while(b.length>1&&b[b.length-2].s/b[b.length-2].n>b[b.length-1].s/b[b.length-1].n){const t=b.pop();b[b.length-1].s+=t.s;b[b.length-1].n+=t.n}});const r=[];b.forEach(x=>{for(let i=0;i<x.n;i++)r.push(x.s/x.n)});return r}
+function layout(GU){const T=THEMES[design],w={quer:226,hoch:152,rund:132}[T.v],pg={quer:34,hoch:30,rund:46}[T.v],gap=T.v==='rund'?56:44;
+ const gs=Object.keys(GU).map(Number).sort((a,b)=>a-b),uw=u=>u.length*w+(u.length-1)*pg,info={},all=[];
+ gs.forEach(g=>GU[g].forEach(u=>u.forEach((x,i)=>{info[x.id]={u,off:i*(w+pg)};all.push(x)})));
+ const cx=id=>info[id].u.left+info[id].off+w/2,mean=a=>a.reduce((p,q)=>p+q,0)/a.length;
+ gs.forEach(g=>{let x=0;GU[g].forEach(u=>{u.left=x;x+=uw(u)+gap});const t=x-gap;GU[g].forEach(u=>u.left-=t/2)});
+ const contrib=c=>{const bio=c.eltern.filter(i=>istBio(c,i)&&info[i]);if(!bio.length)return null;const ids=[...bio];
+  if(bio.length===1){const par=P(bio[0]),cur=par.partner.filter(q=>info[q]&&!c.eltern.includes(q)&&!exArt(pArt(par,P(q))));if(cur.length===1&&info[cur[0]].u===info[bio[0]].u)ids.push(cur[0])}return ids};
+ const kidsOf=new Map();all.forEach(c=>{const ids=contrib(c);if(ids)ids.forEach(i=>{const u=info[i].u;if(!kidsOf.has(u))kidsOf.set(u,new Map());const mm=kidsOf.get(u);(mm.get(c.id)||mm.set(c.id,[]).get(c.id)).push(i)})});
+ const wunsch=u=>{const d=[];u.forEach(x=>{const ids=contrib(x);if(ids)d.push(mean(ids.map(cx))-info[x.id].off-w/2)});
+  const km=kidsOf.get(u);if(km)km.forEach((ids,cid)=>d.push(cx(cid)-mean(ids.map(i=>info[i].off))-w/2));return d.length?mean(d):u.left};
+ const zeile=g=>{const us=GU[g],S=[];let a=0;us.forEach(u=>{S.push(a);a+=uw(u)+gap});const f=pav(us.map((u,i)=>wunsch(u)-S[i]));us.forEach((u,i)=>u.left=f[i]+S[i])};
+ const runde=n=>{for(let it=0;it<n;it++)(it%2?[...gs].reverse():gs).forEach(zeile)};
+ runde(8);
+ gs.forEach(g=>{const d=GU[g].map(u=>[wunsch(u),u]);d.sort((a,b)=>a[0]-b[0]);GU[g].splice(0,GU[g].length,...d.map(x=>x[1]))});
+ gs.forEach(g=>{let x=0;GU[g].forEach(u=>{u.left=Math.max(u.left,x);x=u.left+uw(u)+gap})});
+ runde(10);
+ const mn=Math.min(...gs.flatMap(g=>GU[g].map(u=>u.left)),0);gs.forEach(g=>GU[g].forEach(u=>u.left-=mn));return{w,pg}}
 function render(fit){banner();
  const L=sichtbar(),m=ebenen(L),gens={};L.forEach(p=>(gens[m[p.id]]=gens[m[p.id]]||[]).push(p));
- const pos={};let h='';
+ const pos={},GU={},LAB={};let h='';
  Object.keys(gens).map(Number).sort((a,b)=>a-b).forEach(g=>{
   const seen=new Set(),units=[];
   const bs=sk;
@@ -349,7 +368,10 @@ function render(fit){banner();
   let i=0;units.forEach(u=>u.forEach(x=>pos[x.id]=i++));
   const jj=L.filter(p=>m[p.id]===g).map(p=>+(sk(p).slice(0,4))).filter(y=>y&&y<9999);
   const lab=`Generation ${g+1}${jj.length?' · '+Math.min(...jj)+(Math.max(...jj)>Math.min(...jj)?'–'+Math.max(...jj):''):''}`;
-  h+=`<div class="gen"><span class="genlabel">${lab}</span>${units.map(u=>`<div class="paar">${u.map(karte).join('')}</div>`).join('')}</div>`});
+  GU[g]=units;LAB[g]=lab});
+ const LP=layout(GU);
+ Object.keys(GU).map(Number).sort((a,b)=>a-b).forEach(g=>{let x=0;
+  h+=`<div class="gen"><span class="genlabel">${LAB[g]}</span>${GU[g].map(u=>{const ml=u.left-x;x=u.left+u.length*LP.w+(u.length-1)*LP.pg;return `<div class="paar" style="margin-left:${ml}px">${u.map(karte).join('')}</div>`}).join('')}</div>`});
  $('#canvas').innerHTML=(h||'')+'<svg id="svg"></svg>';
  $('#stage').querySelector('.leer')?.remove();
  if(!D.p.length)$('#stage').insertAdjacentHTML('afterbegin','<div class="leer"><div><div style="font-size:54px">🌳</div><h2>Noch keine Personen</h2><p>Lege mit „＋ Person“ die erste Person an.</p></div></div>');

@@ -68,3 +68,7 @@ grant usage on schema public to authenticated;
 grant select, insert, update, delete on public.personen, public.beitraege to authenticated;
 grant select, update on public.profiles to authenticated;
 revoke all on public.personen, public.beitraege, public.profiles from anon;
+
+-- ===== Beziehungsarten (Migration "beziehungsarten") =====
+-- alter table public.personen add column partner_art jsonb not null default '{}'::jsonb, add column eltern_art jsonb not null default '{}'::jsonb;
+-- partner_art: {partnerId: verheiratet|partner|geschieden|frueher}   eltern_art: {elternId: leiblich|adoptiv|stief|pflege} (fehlend = leiblich)

@@ -68,6 +68,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 440px;gap:16px;padding:16p
 .av.xl{width:112px;height:112px;font-size:38px;border:4px solid var(--surface);box-shadow:0 6px 20px -4px #0005}
 .av.sm{width:34px;height:34px;font-size:13px}
 .sym{font-family:var(--serif);font-weight:700;color:var(--ink)}
+.banner{position:absolute;left:14px;top:14px;z-index:5;display:flex;align-items:center;gap:10px;padding:8px 8px 8px 16px;border-radius:999px;background:color-mix(in srgb,var(--surface) 88%,transparent);backdrop-filter:blur(8px);border:1px solid var(--acc);box-shadow:var(--shadow);font-size:14px}
 .zoom{position:absolute;right:14px;bottom:14px;display:flex;flex-direction:column;gap:6px;z-index:5}
 .zoom button{width:38px;height:38px;border-radius:12px;border:1px solid var(--line);background:color-mix(in srgb,var(--surface) 85%,transparent);backdrop-filter:blur(8px);font-size:18px;box-shadow:var(--shadow)}
 .leer{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--mut);padding:30px}
@@ -149,6 +150,7 @@ label{display:block;margin:10px 0 4px;font-size:13px;color:var(--mut)}
 </header>
 <main>
   <div id="stage"><div id="canvas"></div>
+    <div class="banner" id="banner" hidden></div>
     <div class="zoom"><button id="zi" title="Vergrößern" aria-label="Vergrößern">＋</button><button id="zo" title="Verkleinern" aria-label="Verkleinern">－</button><button id="zf" title="Alles anzeigen" aria-label="Alles anzeigen">⤢</button></div></div>
   <aside id="seite"><button id="schliessen" aria-label="Schließen">✕</button><div id="seitebody"></div></aside>
 </main></div>
@@ -233,13 +235,20 @@ function beispiel(){D={p:[]};const o=neuePerson({vorname:'Otto',nachname:'Beispi
  o.beitraege.push({id:uid(),autor:'Anna (Beispiel)',datum:'2026-12-27',text:'Otto war Tischler und liebte das Angeln (erfundenes Beispiel).'});saveLocal();sel=o.id;render(true)}
 
 // ===== Baum-Layout =====
-function ebenen(){const m={};D.p.forEach(p=>m[p.id]=0);
- for(let i=0;i<60;i++){let ch=false;D.p.forEach(p=>{p.eltern.forEach(e=>{if(m[e]!=null&&m[p.id]<m[e]+1){m[p.id]=m[e]+1;ch=true}});
+function ebenen(L){const m={};L.forEach(p=>m[p.id]=0);
+ for(let i=0;i<60;i++){let ch=false;L.forEach(p=>{p.eltern.forEach(e=>{if(m[e]!=null&&m[p.id]<m[e]+1){m[p.id]=m[e]+1;ch=true}});
   p.partner.forEach(q=>{if(m[q]!=null&&m[p.id]<m[q]){m[p.id]=m[q];ch=true}})});if(!ch)break}return m}
 function karte(k){const l=lebensTxt(k,false).map(x=>x).join(' &nbsp; ');
  return `<div class="karte ${lebt(k)?'':'tot'} ${k.id===sel?'sel':''}" data-id="${k.id}" id="k${k.id}">${avatar(k)}<div class="t"><b>${esc(rufName(k))}</b><small>${l||'&nbsp;'}</small>${k.beruf?`<small class="beruf">${esc(k.beruf)}</small>`:''}</div></div>`}
-function render(fit){
- const m=ebenen(),gens={};D.p.forEach(p=>(gens[m[p.id]]=gens[m[p.id]]||[]).push(p));
+let linie=false;
+function sichtbar(){if(!linie||!sel||!P(sel))return D.p;const s=new Set();
+ const auf=id=>{if(s.has(id)||!P(id))return;s.add(id);P(id).eltern.forEach(auf)};
+ const ab=id=>{if(s.has(id)&&id!==sel)return;s.add(id);kinder(id).forEach(k=>ab(k.id))};
+ auf(sel);ab(sel);P(sel).partner.forEach(auf);[...s].forEach(id=>P(id).partner.forEach(q=>s.add(q)));return D.p.filter(p=>s.has(p.id))}
+function banner(){const b=$('#banner');b.hidden=!(linie&&sel&&P(sel));if(b.hidden)return;
+ b.innerHTML=`<span>Direkte Linie von <b>${esc(rufName(P(sel)))}</b></span><button class="btn s p" id="alle">Ganzen Baum zeigen</button>`;$('#alle').onclick=()=>{linie=false;render(true)}}
+function render(fit){banner();
+ const L=sichtbar(),m=ebenen(L),gens={};L.forEach(p=>(gens[m[p.id]]=gens[m[p.id]]||[]).push(p));
  const pos={};let h='';
  Object.keys(gens).map(Number).sort((a,b)=>a-b).forEach(g=>{
   const seen=new Set(),units=[];
@@ -297,7 +306,7 @@ $('#q').oninput=e=>{filter=e.target.value;filterAnwenden();const f=filter.trim()
 document.addEventListener('click',e=>{if(!e.target.closest('.suche'))$('#treffer').hidden=true});
 
 // ===== Personenseite =====
-function waehle(id){sel=id;document.querySelectorAll('.karte').forEach(e=>e.classList.toggle('sel',e.dataset.id===id));seite();fokus(id)}
+function waehle(id){if(linie){sel=id;render(true);return}sel=id;document.querySelectorAll('.karte').forEach(e=>e.classList.toggle('sel',e.dataset.id===id));seite();fokus(id)}
 function chips(ids,rolle){return ids.length?`<div class="rel">${ids.map(i=>{const q=P(i);return q?`<span class="chip" data-go="${i}">${avatar(q,'sm')}<span class="n">${esc(rufName(q))}</span><button class="x" data-del="${rolle}:${i}" title="Verknüpfung lösen" aria-label="Verknüpfung lösen">✕</button></span>`:''}).join('')}</div>`:'<p class="hint" style="margin:0 0 6px">keine</p>'}
 function seite(){const el=$('#seite'),b=$('#seitebody'),p=sel&&P(sel);
  if(!p){el.classList.remove('offen');b.innerHTML='<div class="leer-seite"><div><div style="font-size:44px">👆</div><p>Wähle eine Person im Baum, um ihre Seite zu sehen und zu ergänzen.</p></div></div>';return}
@@ -306,10 +315,10 @@ function seite(){const el=$('#seite'),b=$('#seitebody'),p=sel&&P(sel);
  const info=[['Beruf',p.beruf],['Wohnort',p.wohnort],['Geburtsort',p.geburtsort],['Sterbeort',p.sterbeort],['Weitere Vornamen',p.zweitnamen]].filter(x=>x[1]);
  b.innerHTML=`<div class="hero">${avatar(p,'xl')}<h2>${esc(fullName(p))}</h2>${p.geburtsname?`<div class="geb">geb. ${esc(p.geburtsname)}</div>`:''}
   <div class="leben">${lebensTxt(p,true).map(x=>`<span class="pill">${x}</span>`).join('')||'<span class="pill hint">keine Lebensdaten</span>'}</div>
-  <div class="aktionen"><button class="btn s p" id="ed">✎ Bearbeiten</button>${ME.rolle==='admin'?'<button class="btn s d" id="del">Löschen</button>':''}</div></div>
+  <div class="aktionen"><button class="btn s p" id="ed">✎ Bearbeiten</button><button class="btn s" id="lin">${linie?'Ganzen Baum zeigen':'Nur direkte Linie'}</button>${ME.rolle==='admin'?'<button class="btn s d" id="del">Löschen</button>':''}</div></div>
  <div class="sek">${info.length?`<h3>Zur Person</h3><dl class="info">${info.map(x=>`<dt>${x[0]}</dt><dd>${esc(x[1])}</dd>`).join('')}</dl>`:''}
- <h3>Eltern</h3>${chips(p.eltern,'e')}${p.eltern.length<2?`<div class="add"><select id="addE">${opt(x=>!p.eltern.includes(x.id)&&x.id!==p.id)}</select><button class="btn s" id="bE">Verknüpfen</button></div>`:''}
- <h3>Partner</h3>${chips(p.partner,'p')}<div class="add"><select id="addP">${opt(x=>!p.partner.includes(x.id))}</select><button class="btn s" id="bP">Verknüpfen</button></div>
+ <h3>Eltern</h3>${chips(p.eltern,'e')}${p.eltern.length<2?`<div class="add"><select id="addE">${opt(x=>!p.eltern.includes(x.id)&&x.id!==p.id)}</select><button class="btn s" id="bE">Verknüpfen</button></div><button class="btn s" id="ne">＋ Neuen Elternteil anlegen</button>`:''}
+ <h3>Partner</h3>${chips(p.partner,'p')}<div class="add"><select id="addP">${opt(x=>!p.partner.includes(x.id))}</select><button class="btn s" id="bP">Verknüpfen</button></div><button class="btn s" id="np">＋ Neuen Partner anlegen</button>
  <h3>Kinder</h3>${chips(kinder(p.id).map(k=>k.id),'k')}<div class="add"><select id="addK">${opt(x=>!x.eltern.includes(p.id)&&x.eltern.length<2)}</select><button class="btn s" id="bK">Verknüpfen</button></div>
  <button class="btn s" id="nk">＋ Neues Kind anlegen</button>
  <h3>Beschreibung – alle dürfen ergänzen</h3>
@@ -322,10 +331,13 @@ function seite(){const el=$('#seite'),b=$('#seitebody'),p=sel&&P(sel);
   else if(r==='p'){p.partner=p.partner.filter(x=>x!==i);q.partner=q.partner.filter(x=>x!==p.id);render();await sync(p,q)}
   else{q.eltern=q.eltern.filter(x=>x!==p.id);render();await sync(q)}});
  $('#ed').onclick=()=>dialog(p);
+ $('#lin').onclick=()=>{linie=!linie;render(true)};
  $('#del')&&($('#del').onclick=async()=>{if(!confirm(rufName(p)+' wirklich löschen?'))return;const ch=[];D.p.forEach(x=>{if(x.eltern.includes(p.id)||x.partner.includes(p.id)){x.eltern=x.eltern.filter(i=>i!==p.id);x.partner=x.partner.filter(i=>i!==p.id);ch.push(x)}});D.p=D.p.filter(x=>x!==p);sel=null;render();if(ch.length)await sync(...ch);await syncDel(p);if(p.foto_pfad&&CLOUD)sb.storage.from('fotos').remove([p.foto_pfad])});
  $('#bE')&&($('#bE').onclick=async()=>{const v=$('#addE').value;if(v){p.eltern.push(v);render();await sync(p)}});
  $('#bP').onclick=async()=>{const v=$('#addP').value;if(v){link(p,P(v));render();await sync(p,P(v))}};
  $('#bK').onclick=async()=>{const v=$('#addK').value;if(v){P(v).eltern.push(p.id);render();await sync(P(v))}};
+ $('#np').onclick=()=>dialog(null,{partnerVon:p.id});
+ $('#ne')&&($('#ne').onclick=()=>dialog(null,{kindVon:p.id,nachname:''}));
  $('#nk').onclick=()=>dialog(null,{eltern:[p.id,...p.partner.slice(0,1)],nachname:p.nachname});
  $('#bb').onclick=async()=>{const t=$('#bt').value.trim();if(!t)return;const x={id:uid(),autor:ME.name,datum:new Date().toISOString().slice(0,10),text:t};p.beitraege.push(x);seite();await syncBeitrag(p,x)}}
 $('#schliessen').onclick=()=>$('#seite').classList.remove('offen');
@@ -342,9 +354,11 @@ $('#foto').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)
 $('#fotoweg').onclick=()=>{neuFoto=null;fotoWeg=true;vorschau()};
 $('#f').onsubmit=async e=>{if(e.submitter.value!=='ok')return;
  const v={};for(const [f,i] of Object.entries(IDS))v[f]=$('#'+i).value.trim();if(!v.vorname)return;
- let q=edit;if(edit)Object.assign(edit,v);else{q=neuePerson({...pre,...v});sel=q.id}
+ let q=edit,mit=[];if(edit)Object.assign(edit,v);else{const {partnerVon,kindVon,...rest}=pre;q=neuePerson({...rest,...v});
+  if(partnerVon){const a=P(partnerVon);link(a,q);mit=[a]}
+  if(kindVon){const c=P(kindVon);c.eltern.push(q.id);mit=[c]}}
  if(neuFoto){await fotoSpeichern(q,neuFoto.blob)}else if(fotoWeg&&q.foto_pfad){const alt=q.foto_pfad;q.foto_pfad=null;if(CLOUD)sb.storage.from('fotos').remove([alt])}
- render(!edit);await sync(q);if(!edit)setTimeout(()=>waehle(q.id),50)};
+ render(!edit);await sync(q,...mit);if(!edit&&!mit.length)setTimeout(()=>waehle(q.id),50)};
 $('#neu').onclick=()=>dialog(null,{});
 $('#beispiel').onclick=()=>{if(!D.p.length||confirm('Vorhandene Daten ersetzen?'))beispiel()};
 

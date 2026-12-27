@@ -61,3 +61,10 @@ create policy "beitraege loeschen eigene oder admin" on public.beitraege for del
 -- Privater Storage-Bucket "fotos" (nur angemeldete Benutzer dürfen lesen/schreiben, Bilder nur per signierter URL):
 -- insert into storage.buckets (id,name,public,file_size_limit,allowed_mime_types) values ('fotos','fotos',false,5242880,array['image/jpeg','image/png','image/webp']);
 -- plus 4 Policies auf storage.objects für Rolle authenticated mit bucket_id='fotos'.
+
+-- ===== WICHTIG: Tabellenrechte (Migration "grants_fuer_angemeldete") =====
+-- Ohne diese Rechte meldet Supabase "permission denied", obwohl die RLS-Policies stimmen. Genau daran lag es, dass nichts gespeichert wurde.
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.personen, public.beitraege to authenticated;
+grant select, update on public.profiles to authenticated;
+revoke all on public.personen, public.beitraege, public.profiles from anon;

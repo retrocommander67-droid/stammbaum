@@ -52,3 +52,12 @@ create policy "beitraege loeschen eigene oder admin" on public.beitraege for del
 
 -- Danach: Dich selbst zum Admin machen (E-Mail anpassen):
 -- update public.profiles set rolle='admin' where id = (select id from auth.users where email='DEINE@MAIL');
+
+-- ===== Erweiterung (Migration "personen_erweitert_und_fotos", 2026-12-27) =====
+-- alter table public.personen add column vorname text not null default '', add column zweitnamen text not null default '',
+--   add column nachname text not null default '', add column geburtsname text not null default '', add column beruf text not null default '',
+--   add column geburtsort text not null default '', add column wohnort text not null default '', add column sterbeort text not null default '',
+--   add column foto_pfad text;
+-- Privater Storage-Bucket "fotos" (nur angemeldete Benutzer dürfen lesen/schreiben, Bilder nur per signierter URL):
+-- insert into storage.buckets (id,name,public,file_size_limit,allowed_mime_types) values ('fotos','fotos',false,5242880,array['image/jpeg','image/png','image/webp']);
+-- plus 4 Policies auf storage.objects für Rolle authenticated mit bucket_id='fotos'.

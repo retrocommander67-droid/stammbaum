@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Familienstammbaum</title>
+<meta name="claude:search" content="Ein Familienstammbaum auf Deutsch. Man legt Personen an, verknüpft Eltern, Kinder und Partner, sieht den Baum als Generationen und öffnet pro Person eine Seite, auf der mehrere Angehörige Beschreibungen ergänzen. Enthält nur erfundene Beispieldaten.">
+<style>
+:root{--g:#2f5d4a;--g2:#e6f0ea;--bg:#f4f1ea;--ink:#222;--mut:#6b6b6b;--acc:#c9893a}
+*{box-sizing:border-box}body{margin:0;font-family:"Inter",system-ui,sans-serif;background:var(--bg);color:var(--ink);line-height:1.45}
+header{background:linear-gradient(135deg,#2f5d4a,#1f4033);color:#fff;padding:12px 20px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;box-shadow:0 2px 10px #0003}
+header h1{font-size:19px;margin:0;flex:1;font-weight:650;letter-spacing:.2px}
+button,select,input,textarea{font:inherit}
+button{background:#fff;border:1px solid #d5d0c4;border-radius:10px;padding:7px 13px;cursor:pointer;transition:.15s}
+button:hover{transform:translateY(-1px);box-shadow:0 3px 8px #0002}
+button.p{background:var(--g);color:#fff;border-color:var(--g)}header button{border:none}
+main{display:flex;gap:18px;padding:18px;flex-wrap:wrap;max-width:1500px;margin:auto}
+#baum{flex:2 1 520px;overflow:auto;background:#fff;border-radius:16px;padding:22px;position:relative;min-height:340px;box-shadow:0 4px 18px #0001}
+#seite{flex:1 1 330px;background:#fff;border-radius:16px;padding:20px;min-width:300px;box-shadow:0 4px 18px #0001}
+.gen{display:flex;gap:30px;justify-content:center;margin-bottom:52px;position:relative;z-index:1}
+.paar{display:flex;gap:8px}
+.karte{border:2px solid transparent;border-radius:14px;padding:9px 14px;background:linear-gradient(160deg,#f0f6f2,#dcebe2);cursor:pointer;min-width:120px;text-align:center;box-shadow:0 2px 6px #0002;transition:.15s;font-weight:600}
+.karte:hover{transform:translateY(-2px);box-shadow:0 6px 14px #0003}
+.karte.sel{border-color:var(--acc);background:linear-gradient(160deg,#fff4dc,#ffe3a8)}
+.karte small{display:block;color:var(--mut);font-weight:400}
+svg{position:absolute;left:0;top:0;pointer-events:none}
+label{display:block;margin:10px 0 3px;font-size:13px;color:var(--mut)}
+input,select,textarea{width:100%;padding:8px 10px;border:1px solid #d5d0c4;border-radius:10px;background:#fff}
+.beitrag{border-left:4px solid var(--g);background:var(--bg);padding:8px 12px;margin:10px 0;border-radius:0 10px 10px 0}
+.beitrag small{color:var(--mut)}.chips span{display:inline-block;background:var(--g2);border-radius:14px;padding:3px 12px;margin:2px;cursor:pointer}
+dialog{border:none;border-radius:16px;padding:20px;min-width:300px;box-shadow:0 10px 40px #0005}
+#login{max-width:340px;margin:12vh auto;background:#fff;padding:26px;border-radius:16px;box-shadow:0 4px 18px #0001}
+.hint{font-size:12px;color:var(--mut)}.err{color:#b3261e;font-size:13px}
+@media(max-width:700px){.gen{gap:14px}.karte{min-width:90px;padding:7px}}
+</style></head><body>
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<div id="login" hidden><h2 style="margin-top:0">🌳 Familienstammbaum</h2><label>E-Mail</label><input id="lm" type="email" autocomplete="username"><label>Passwort</label><input id="lp" type="password" autocomplete="current-password"><p class="err" id="le"></p><button class="p" id="lb">Anmelden</button><p class="hint">Zugang legt der Admin an.</p></div>
+<div id="app"><header><h1>🌳 Familienstammbaum</h1>
+<span>Angemeldet als: <select id="benutzer" style="width:auto"></select></span>
+<button id="neu" class="p">+ Person anlegen</button>
+<button id="beispiel">Beispieldaten laden</button><button id="logout" hidden>Abmelden</button></header>
+<main><div id="baum"></div><div id="seite"></div></main></div>
+<dialog id="dlg"><form method="dialog" id="f"><h3 id="dt">Person</h3>
+<label>Name *</label><input id="n" required><label>Geboren</label><input id="g" placeholder="z.B. 1950 oder 12.03.1950">
+<label>Gestorben</label><input id="s"><label>Ort</label><input id="o">
+<div style="margin-top:12px;display:flex;gap:8px;justify-content:flex-end"><button value="x">Abbrechen</button><button class="p" id="ok" value="ok">Speichern</button></div></form></dialog>
+<script>
+// ===== Backend: Supabase (wenn config.js gefüllt) sonst lokaler Demo-Modus =====
+const CFG=window.STB_CONFIG||{},CLOUD=!!(CFG.SUPABASE_URL&&CFG.SUPABASE_KEY&&window.supabase);
+const sb=CLOUD?supabase.createClient(CFG.SUPABASE_URL,CFG.SUPABASE_KEY):null;
+let ME={id:'local',name:'Gast (Demo)',rolle:'admin'};
+const AUTH={name:()=>ME.name};
+let D={p:[]},sel=null;
+const P=id=>D.p.find(x=>x.id===id),uid=()=>crypto.randomUUID();
+const row=p=>({id:p.id,name:p.name,geboren:p.geboren,gestorben:p.gestorben,ort:p.ort,eltern:p.eltern,partner:p.partner});
+const saveLocal=()=>localStorage.setItem('stb',JSON.stringify(D));
+function fehler(e){alert('Speichern fehlgeschlagen: '+(e.message||e))}
+async function sync(...ps){if(!CLOUD)return saveLocal();const {error}=await sb.from('personen').upsert(ps.map(row));if(error)fehler(error)}
+async function syncDel(p){if(!CLOUD)return saveLocal();const {error}=await sb.from('personen').delete().eq('id',p.id);if(error)fehler(error)}
+async function syncBeitrag(p,b){if(!CLOUD)return saveLocal();const {error}=await sb.from('beitraege').insert({id:b.id,person_id:p.id,autor_name:b.autor,text:b.text});if(error)fehler(error)}
+async function laden(){if(!CLOUD){D=JSON.parse(localStorage.getItem('stb')||'{"p":[]}');return}
+ const [a,b]=await Promise.all([sb.from('personen').select('*'),sb.from('beitraege').select('*').order('erstellt_am')]);
+ if(a.error||b.error){fehler(a.error||b.error);return}
+ D={p:a.data.map(r=>({...r,eltern:r.eltern||[],partner:r.partner||[],beitraege:b.data.filter(x=>x.person_id===r.id).map(x=>({id:x.id,autor:x.autor_name,datum:x.erstellt_am.slice(0,10),text:x.text}))}))}}
+const kinder=id=>D.p.filter(x=>x.eltern.includes(id));
+const $=s=>document.querySelector(s),esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function neuePerson(v){const p={id:uid(),name:'',geboren:'',gestorben:'',ort:'',eltern:[],partner:[],beitraege:[],...v};D.p.push(p);return p}
+function link(a,b){if(!a.partner.includes(b.id)){a.partner.push(b.id);b.partner.push(a.id)}}
+function beispiel(){D={p:[]};const o=neuePerson({name:'Otto Beispiel',geboren:'1940'}),h=neuePerson({name:'Helga Beispiel',geboren:'1942'});link(o,h);
+const k1=neuePerson({name:'Karl Beispiel',geboren:'1965',eltern:[o.id,h.id]}),m=neuePerson({name:'Maria Muster',geboren:'1967'});link(k1,m);
+neuePerson({name:'Lena Beispiel',geboren:'1992',eltern:[k1.id,m.id]});neuePerson({name:'Tom Beispiel',geboren:'1995',eltern:[k1.id,m.id]});
+neuePerson({name:'Rita Beispiel',geboren:'1968',eltern:[o.id,h.id]});
+o.beitraege.push({id:uid(),autor:'Anna (Beispiel)',datum:'2026-12-27',text:'Otto war Tischler und liebte das Angeln (erfundenes Beispiel).'});saveLocal();sel=o.id;render()}
+function ebene(p,memo={}){if(memo[p.id]!=null)return memo[p.id];memo[p.id]=0;
+ const e=p.eltern.length?Math.max(...p.eltern.map(i=>ebene(P(i),memo)))+1:0;memo[p.id]=e;return e}
+function render(){
+ const memo={};D.p.forEach(p=>memo[p.id]=0);
+ for(let i=0;i<50;i++){let ch=false;D.p.forEach(p=>{p.eltern.forEach(e=>{if(memo[p.id]<memo[e]+1){memo[p.id]=memo[e]+1;ch=true}});
+  p.partner.forEach(q=>{if(memo[p.id]<memo[q]){memo[p.id]=memo[q];ch=true}})});if(!ch)break}
+ const gens={};D.p.forEach(p=>(gens[memo[p.id]]=gens[memo[p.id]]||[]).push(p));
+ let h='';Object.keys(gens).sort((a,b)=>a-b).forEach(g=>{const seen=new Set();let row='';
+  gens[g].sort((a,b)=>(a.geboren||'').localeCompare(b.geboren||'')).forEach(p=>{if(seen.has(p.id))return;seen.add(p.id);
+   const grp=[p,...p.partner.map(P).filter(q=>!seen.has(q.id))];grp.forEach(q=>seen.add(q.id));
+   row+='<div class="paar">'+grp.map(k=>`<div class="karte ${k.id===sel?'sel':''}" data-id="${k.id}" id="k${k.id}">${esc(k.name)}<small>${esc(k.geboren||'')}${k.gestorben?' – '+esc(k.gestorben):''}</small></div>`).join('')+'</div>'});
+  h+=`<div class="gen">${row}</div>`});
+ $('#baum').innerHTML=(h||'<p>Noch keine Personen. Lege eine an oder lade die Beispieldaten.</p>')+'<svg id="svg"></svg>';
+ $('#baum').querySelectorAll('.karte').forEach(e=>e.onclick=()=>{sel=e.dataset.id;render()});
+ requestAnimationFrame(linien);seite()}
+function linien(){const b=$('#baum'),s=$('#svg');if(!s)return;s.setAttribute('width',b.scrollWidth);s.setAttribute('height',b.scrollHeight);
+ const r=b.getBoundingClientRect(),pos=id=>{const e=document.getElementById('k'+id);if(!e)return null;const q=e.getBoundingClientRect();return{x:q.left-r.left+b.scrollLeft+q.width/2,t:q.top-r.top+b.scrollTop,b:q.bottom-r.top+b.scrollTop}};
+ let l='';D.p.forEach(c=>{const ps=c.eltern.map(pos).filter(Boolean),cp=pos(c.id);if(!ps.length||!cp)return;
+  const x=ps.reduce((a,p)=>a+p.x,0)/ps.length,y=ps[0].b,m=(y+cp.t)/2;
+  l+=`<path d="M${x} ${y}V${m}H${cp.x}V${cp.t}" stroke="#3d5a45" fill="none" stroke-width="2"/>`});
+ s.innerHTML=l}
+function chips(ids){return ids.length?ids.map(i=>`<span data-go="${i}">${esc(P(i).name)}</span>`).join(''):'<i class="hint">keine</i>'}
+function seite(){const el=$('#seite'),p=sel&&P(sel);
+ if(!p){el.innerHTML='<p>Klicke eine Person im Baum an, um ihre Seite zu sehen.</p>';return}
+ const andere=D.p.filter(x=>x.id!==p.id);const opt=f=>'<option value="">– wählen –</option>'+andere.filter(f).map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('');
+ el.innerHTML=`<h2 style="margin-top:0">${esc(p.name)}</h2><div class="hint">${esc(p.geboren||'?')}${p.gestorben?' – '+esc(p.gestorben):''}${p.ort?' · '+esc(p.ort):''}</div>
+ <button id="ed">Daten bearbeiten</button> <button id="del">Löschen</button>
+ <h4>Eltern</h4><div class="chips">${chips(p.eltern)}</div>
+ <select id="addE">${opt(x=>!p.eltern.includes(x.id)&&p.eltern.length<2)}</select><button id="bE">Elternteil verknüpfen</button>
+ <h4>Partner</h4><div class="chips">${chips(p.partner)}</div>
+ <select id="addP">${opt(x=>!p.partner.includes(x.id))}</select><button id="bP">Partner verknüpfen</button>
+ <h4>Kinder</h4><div class="chips">${chips(kinder(p.id).map(k=>k.id))}</div>
+ <select id="addK">${opt(x=>!x.eltern.includes(p.id)&&x.eltern.length<2)}</select><button id="bK">Vorhandenes Kind verknüpfen</button>
+ <button id="nk">+ Neues Kind anlegen</button>
+ <h4>Beschreibung (alle können ergänzen)</h4>
+ ${p.beitraege.map(b=>`<div class="beitrag">${esc(b.text).replace(/\n/g,'<br>')}<br><small>${esc(b.autor)} · ${esc(b.datum)}</small></div>`).join('')||'<i class="hint">Noch kein Beitrag.</i>'}
+ <label>Neuer Beitrag als ${esc(AUTH.name())}</label><textarea id="bt" rows="3"></textarea><button class="p" id="bb">Beitrag hinzufügen</button>`;
+ el.querySelectorAll('[data-go]').forEach(e=>e.onclick=()=>{sel=e.dataset.go;render()});
+ $('#ed').onclick=()=>dialog(p);
+ $('#del').onclick=async()=>{if(!confirm(p.name+' wirklich löschen?'))return;const ch=[];D.p.forEach(x=>{if(x.eltern.includes(p.id)||x.partner.includes(p.id)){x.eltern=x.eltern.filter(i=>i!==p.id);x.partner=x.partner.filter(i=>i!==p.id);ch.push(x)}});D.p=D.p.filter(x=>x!==p);sel=null;render();if(ch.length)await sync(...ch);await syncDel(p)};
+ $('#bE').onclick=async()=>{const v=$('#addE').value;if(v){p.eltern.push(v);render();await sync(p)}};
+ $('#bP').onclick=async()=>{const v=$('#addP').value;if(v){link(p,P(v));render();await sync(p,P(v))}};
+ $('#bK').onclick=async()=>{const v=$('#addK').value;if(v){P(v).eltern.push(p.id);render();await sync(P(v))}};
+ $('#nk').onclick=()=>dialog(null,{eltern:[p.id,...p.partner.slice(0,1)]});
+ $('#bb').onclick=async()=>{const t=$('#bt').value.trim();if(!t)return;const b={id:uid(),autor:AUTH.name(),datum:new Date().toISOString().slice(0,10),text:t};p.beitraege.push(b);render();await syncBeitrag(p,b)}}
+let edit=null,pre=null;
+function dialog(p,v){edit=p;pre=v;$('#dt').textContent=p?'Person bearbeiten':'Person anlegen';
+ $('#n').value=p?p.name:'';$('#g').value=p?p.geboren:'';$('#s').value=p?p.gestorben:'';$('#o').value=p?p.ort:'';$('#dlg').showModal()}
+$('#f').onsubmit=async e=>{if(e.submitter.value!=='ok')return;const v={name:$('#n').value.trim(),geboren:$('#g').value.trim(),gestorben:$('#s').value.trim(),ort:$('#o').value.trim()};
+ if(!v.name)return;let q=edit;if(edit)Object.assign(edit,v);else{q=neuePerson({...v,...pre});sel=q.id}render();await sync(q)};
+$('#neu').onclick=()=>dialog(null,{});$('#beispiel').onclick=()=>{if(!D.p.length||confirm('Vorhandene Daten ersetzen?'))beispiel()};
+async function start(){$('#login').hidden=true;$('#app').hidden=false;$('#benutzer').parentElement.textContent='';
+ if(CLOUD){const {data:{user}}=await sb.auth.getUser();const {data:pr}=await sb.from('profiles').select('*').eq('id',user.id).single();
+  ME={id:user.id,name:(pr&&pr.name)||user.email,rolle:(pr&&pr.rolle)||'mitglied'};$('#beispiel').hidden=true;$('#logout').hidden=false;
+  $('header h1').insertAdjacentHTML('afterend',`<span>${esc(ME.name)}</span>`)}
+ await laden();render()}
+$('#logout').onclick=async()=>{await sb.auth.signOut();location.reload()};
+$('#lb').onclick=async()=>{const {error}=await sb.auth.signInWithPassword({email:$('#lm').value.trim(),password:$('#lp').value});if(error)$('#le').textContent='Anmeldung fehlgeschlagen.';else start()};
+$('#lp').onkeydown=e=>{if(e.key==='Enter')$('#lb').click()};
+(async()=>{if(!CLOUD)return start();const {data:{session}}=await sb.auth.getSession();if(session)start();else{$('#app').hidden=true;$('#login').hidden=false}})();
+</script></body></html>

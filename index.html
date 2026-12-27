@@ -95,6 +95,13 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 440px;gap:16px;padding:16p
 .chip .x{border:0;background:none;color:var(--mut);width:24px;height:24px;border-radius:50%;line-height:1;font-size:15px}
 .chip .x:hover{background:color-mix(in srgb,var(--danger) 18%,transparent);color:var(--danger)}
 .chip select.art{width:auto;padding:2px 6px;font-size:12px;border-radius:999px;background:var(--surface);color:var(--mut)}
+.kb{margin:6px 0 10px;border:1px solid var(--line);border-radius:12px;padding:6px 10px;background:var(--surface2)}
+.kb summary{cursor:pointer;font-size:13px;color:var(--mut);padding:2px 0}
+.kb table{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}
+.kb th{font-weight:500;color:var(--mut);text-align:left;padding:2px 4px}
+.kb td{padding:3px 4px;vertical-align:middle}
+.kb select{padding:3px 6px;font-size:12.5px;border-radius:8px}
+.kb .btn{margin:4px 4px 2px 0}
 .add{display:flex;gap:6px;margin:6px 0}
 .add select{flex:1;min-width:0}
 .hint{font-size:13px;color:var(--mut)}.err{color:var(--danger);font-size:14px;min-height:1.2em}
@@ -222,6 +229,7 @@ body[data-theme=klar] .gen:first-child,body[data-theme=pastell] .gen:first-child
 <div><label>† Gestorben am</label><input id="s" placeholder="leer lassen, falls lebend"></div>
 <div><label>† Sterbeort</label><input id="so"></div>
 </div>
+<div id="kindzeile" hidden><div class="raster"><div><label>Zweiter Elternteil</label><select id="zweit"></select></div><div><label>Art: Elternteil 1 · Elternteil 2</label><div style="display:flex;gap:6px"><select id="art1"></select><select id="art2"></select></div></div></div></div>
 <div id="artzeile" hidden><label id="artlabel"></label><select id="artsel"></select></div>
 <div class="fuss"><button class="btn" value="x" formnovalidate>Abbrechen</button><button class="btn p" id="ok" value="ok">Speichern</button></div></form></dialog>
 
@@ -347,7 +355,7 @@ function layout(GU){const T=THEMES[design],w={quer:226,hoch:152,rund:132}[T.v],p
  const zeile=g=>{const us=GU[g],S=[];let a=0;us.forEach(u=>{S.push(a);a+=uw(u)+gap});const f=pav(us.map((u,i)=>wunsch(u)-S[i]));us.forEach((u,i)=>u.left=f[i]+S[i])};
  const runde=n=>{for(let it=0;it<n;it++)(it%2?[...gs].reverse():gs).forEach(zeile)};
  runde(8);
- gs.forEach(g=>{const d=GU[g].map(u=>[wunsch(u),u]);d.sort((a,b)=>a[0]-b[0]);GU[g].splice(0,GU[g].length,...d.map(x=>x[1]))});
+ gs.forEach(g=>{const d=GU[g].map(u=>[wunsch(u),u]);d.sort((a,b)=>Math.abs(a[0]-b[0])<1?sk(a[1][0]).localeCompare(sk(b[1][0])):a[0]-b[0]);GU[g].splice(0,GU[g].length,...d.map(x=>x[1]))});
  gs.forEach(g=>{let x=0;GU[g].forEach(u=>{u.left=Math.max(u.left,x);x=u.left+uw(u)+gap})});
  runde(10);
  const mn=Math.min(...gs.flatMap(g=>GU[g].map(u=>u.left)),0);gs.forEach(g=>GU[g].forEach(u=>u.left-=mn));return{w,pg}}
@@ -390,7 +398,7 @@ function linien(){const c=$('#canvas'),s=$('#svg');if(!s)return;s.setAttribute('
   const bio=ch.eltern.filter(i=>istBio(ch,i)),ps=bio.map(box).filter(Boolean);
   if(bio.length===1&&ps.length===1){const par=P(bio[0]),cur=par.partner.filter(q=>!ch.eltern.includes(q)&&!exArt(pArt(par,P(q))));if(cur.length===1){const B=box(cur[0]);if(B&&Math.abs(B.m-(box(par.id).m))<4)ps.push(B)}}
   if(ps.length){const x=ps.reduce((a,p)=>a+p.x,0)/ps.length,y=Math.max(...ps.map(p=>p.b));const f=T.farbig?`hsl(${famHue(P(bio[0]||ch.id))} 58% 52%)`:'var(--tl,var(--tree-line))';l+=kurve(x,y,cp.x,cp.t,`stroke="${f}" stroke-width="${T.breite}"`)}
-  ch.eltern.filter(i=>!istBio(ch,i)).forEach(i=>{const B=box(i);if(B)l+=kurve(B.x,B.b,cp.x,cp.t,'stroke="var(--mut)" stroke-width="2" stroke-dasharray="3 6" opacity=".9"')})});
+  ch.eltern.filter(i=>!istBio(ch,i)).forEach(i=>{const B=box(i);if(B)l+=kurve(B.x,B.b,cp.x,cp.t,`stroke="${(sel===i||sel===ch.id)?'var(--acc)':'var(--mut)'}" stroke-width="${(sel===i||sel===ch.id)?2.6:1.6}" stroke-dasharray="3 6" opacity="${(sel===i||sel===ch.id)?1:.5}"`)})});
  s.innerHTML=l}
 
 // ===== Schwenken und Zoomen =====
@@ -423,9 +431,15 @@ $('#q').oninput=e=>{filter=e.target.value;filterAnwenden();const f=filter.trim()
 document.addEventListener('click',e=>{if(!e.target.closest('.suche'))$('#treffer').hidden=true});
 
 // ===== Personenseite =====
-function waehle(id){if(linie){sel=id;render(true);return}sel=id;document.querySelectorAll('.karte').forEach(e=>e.classList.toggle('sel',e.dataset.id===id));seite();fokus(id)}
+function waehle(id){if(linie){sel=id;render(true);return}sel=id;requestAnimationFrame(linien);document.querySelectorAll('.karte').forEach(e=>e.classList.toggle('sel',e.dataset.id===id));seite();fokus(id)}
 function chips(ids,rolle,p){return ids.length?`<div class="rel">${ids.map(i=>{const q=P(i);if(!q)return '';const art=rolle==='p'?`<select class="art" data-art="p:${i}" title="Art der Beziehung">${optArt(ART_P,pArt(p,q))}</select>`:`<select class="art" data-art="${rolle}:${i}" title="Art der Verwandtschaft">${optArt(ART_E,rolle==='e'?eArt(p,i):eArt(q,p.id))}</select>`;
  return `<span class="chip" data-go="${i}">${avatar(q,'sm')}<span class="n">${esc(rufName(q))}</span>${art}<button class="x" data-del="${rolle}:${i}" title="Verknüpfung lösen" aria-label="Verknüpfung lösen">✕</button></span>`}).join('')}</div>`:'<p class="hint" style="margin:0 0 6px">keine</p>'}
+function kinderBlock(p){return p.partner.map(P).filter(Boolean).map(q=>{
+ const ks=D.p.filter(c=>c.eltern.includes(p.id)||c.eltern.includes(q.id));if(!ks.length)return '';
+ const wahl=(c,x)=>`<select data-kind="${c.id}" data-par="${x.id}" class="kr" aria-label="${esc(rufName(x))} zu ${esc(rufName(c))}">${optArt({'':'–',...ART_E},c.eltern.includes(x.id)?eArt(c,x.id):'')}</select>`;
+ const frei=(a,b)=>D.p.filter(c=>c.eltern.includes(a.id)&&!c.eltern.includes(b.id)).length;
+ const bulk=(a,b)=>frei(a,b)?`<button class="btn s" data-bulk="${a.id}:${b.id}">Alle ${frei(a,b)} Kinder von ${esc(a.vorname)}: ${esc(b.vorname)} als Stief</button>`:'';
+ return `<details class="kb" open><summary>Kinder von ${esc(p.vorname)} und ${esc(q.vorname)}: wer ist leiblich, wer Stief?</summary><table><tr><th>Kind</th><th>${esc(p.vorname)}</th><th>${esc(q.vorname)}</th></tr>${ks.map(c=>`<tr><td>${esc(rufName(c))}</td><td>${wahl(c,p)}</td><td>${wahl(c,q)}</td></tr>`).join('')}</table>${bulk(q,p)}${bulk(p,q)}</details>`}).join('')}
 function seite(){const el=$('#seite'),b=$('#seitebody'),p=sel&&P(sel);
  if(!p){el.classList.remove('offen');b.innerHTML='<div class="leer-seite"><div><div style="font-size:44px">👆</div><p>Wähle eine Person im Baum, um ihre Seite zu sehen und zu ergänzen.</p></div></div>';return}
  el.classList.add('offen');
@@ -436,7 +450,7 @@ function seite(){const el=$('#seite'),b=$('#seitebody'),p=sel&&P(sel);
   <div class="aktionen"><button class="btn s p" id="ed">✎ Bearbeiten</button><button class="btn s" id="lin">${linie?'Ganzen Baum zeigen':'Nur direkte Linie'}</button>${ME.rolle==='admin'?'<button class="btn s d" id="del">Löschen</button>':''}</div></div>
  <div class="sek">${info.length?`<h3>Zur Person</h3><dl class="info">${info.map(x=>`<dt>${x[0]}</dt><dd>${esc(x[1])}</dd>`).join('')}</dl>`:''}
  <h3>Eltern</h3>${chips(p.eltern,'e',p)}<div class="add"><select id="addE">${opt(x=>!p.eltern.includes(x.id))}</select><select id="artE" style="flex:0 0 100px">${optArt(ART_E,'leiblich')}</select><button class="btn s" id="bE">Verknüpfen</button></div><button class="btn s" id="ne">＋ Neuen Elternteil anlegen</button>
- <h3>Partner</h3>${chips(p.partner,'p',p)}<div class="add"><select id="addP">${opt(x=>!p.partner.includes(x.id))}</select><select id="artP" style="flex:0 0 110px">${optArt(ART_P,'partner')}</select><button class="btn s" id="bP">Verknüpfen</button></div><button class="btn s" id="np">＋ Neuen Partner anlegen</button>
+ <h3>Partner</h3>${chips(p.partner,'p',p)}${kinderBlock(p)}<div class="add"><select id="addP">${opt(x=>!p.partner.includes(x.id))}</select><select id="artP" style="flex:0 0 110px">${optArt(ART_P,'partner')}</select><button class="btn s" id="bP">Verknüpfen</button></div><button class="btn s" id="np">＋ Neuen Partner anlegen</button>
  <h3>Kinder</h3>${chips(kinder(p.id).map(k=>k.id),'k',p)}<div class="add"><select id="addK">${opt(x=>!x.eltern.includes(p.id))}</select><select id="artK" style="flex:0 0 100px">${optArt(ART_E,'leiblich')}</select><button class="btn s" id="bK">Verknüpfen</button></div>
  <button class="btn s" id="nk">＋ Neues Kind anlegen</button>
  <h3>Beschreibung – alle dürfen ergänzen</h3>
@@ -453,6 +467,11 @@ function seite(){const el=$('#seite'),b=$('#seitebody'),p=sel&&P(sel);
   else if(r==='e'){if(istBio({eltern_art:{[i]:v}},i)&&!istBio(p,i)&&bioAnzahl(p)>=2){alert('Es gibt schon zwei leibliche oder adoptierte Elternteile.');render();return}p.eltern_art[i]=v;render();await sync(p)}
   else{q.eltern_art[p.id]=v;render();await sync(q)}}});
  $('#ed').onclick=()=>dialog(p);
+ b.querySelectorAll('select.kr').forEach(e=>e.onchange=async()=>{const c=P(e.dataset.kind),x=e.dataset.par,v=e.value;
+  if(!v){c.eltern=c.eltern.filter(i=>i!==x);delete c.eltern_art[x]}else{if(!c.eltern.includes(x))c.eltern.push(x);c.eltern_art[x]=v}
+  if(bioAnzahl(c)>2){alert('Es gibt dann mehr als zwei leibliche oder adoptierte Elternteile. Wähle „Stief“ oder „Pflege“.');await laden();render();return}
+  render();await sync(c)});
+ b.querySelectorAll('[data-bulk]').forEach(e=>e.onclick=async()=>{const [a,t]=e.dataset.bulk.split(':'),ch=D.p.filter(c=>c.eltern.includes(a)&&!c.eltern.includes(t));ch.forEach(c=>{c.eltern.push(t);c.eltern_art[t]='stief'});render();await sync(...ch)});
  $('#lin').onclick=()=>{linie=!linie;render(true)};
  $('#del')&&($('#del').onclick=async()=>{if(!confirm(rufName(p)+' wirklich löschen?'))return;const ch=[];D.p.forEach(x=>{if(x.eltern.includes(p.id)||x.partner.includes(p.id)){x.eltern=x.eltern.filter(i=>i!==p.id);x.partner=x.partner.filter(i=>i!==p.id);ch.push(x)}});D.p=D.p.filter(x=>x!==p);sel=null;render();if(ch.length)await sync(...ch);await syncDel(p);if(p.foto_pfad&&CLOUD)sb.storage.from('fotos').remove([p.foto_pfad])});
  $('#bE')&&($('#bE').onclick=async()=>{const v=$('#addE').value,a=$('#artE').value;if(!v)return;if(['leiblich','adoptiv'].includes(a)&&bioAnzahl(p)>=2){alert('Es gibt schon zwei leibliche oder adoptierte Elternteile. Wähle „Stief“ oder „Pflege“.');return}p.eltern.push(v);p.eltern_art[v]=a;render();await sync(p)});
@@ -460,7 +479,7 @@ function seite(){const el=$('#seite'),b=$('#seitebody'),p=sel&&P(sel);
  $('#bK').onclick=async()=>{const v=$('#addK').value,a=$('#artK').value,c=P(v);if(!v)return;if(['leiblich','adoptiv'].includes(a)&&bioAnzahl(c)>=2){alert('Dieses Kind hat schon zwei leibliche oder adoptierte Elternteile. Wähle „Stief“ oder „Pflege“.');return}c.eltern.push(p.id);c.eltern_art[p.id]=a;render();await sync(c)};
  $('#np').onclick=()=>dialog(null,{partnerVon:p.id});
  $('#ne')&&($('#ne').onclick=()=>dialog(null,{kindVon:p.id,nachname:''}));
- $('#nk').onclick=()=>dialog(null,{eltern:[p.id,...p.partner.slice(0,1)],nachname:p.nachname});
+ $('#nk').onclick=()=>dialog(null,{kindMit:p.id,nachname:p.nachname});
  $('#bb').onclick=async()=>{const t=$('#bt').value.trim();if(!t)return;const x={id:uid(),autor:ME.name,datum:new Date().toISOString().slice(0,10),text:t};p.beitraege.push(x);seite();await syncBeitrag(p,x)}}
 $('#schliessen').onclick=()=>$('#seite').classList.remove('offen');
 
@@ -471,7 +490,10 @@ function vorschau(){const v=$('#fotovorschau'),u=neuFoto?neuFoto.url:(!fotoWeg&&
  v.style.backgroundImage=u?`url('${u}')`:'';v.style.background=u?'':'linear-gradient(135deg,var(--brand),var(--brand2))';if(u)v.style.backgroundImage=`url('${u}')`;v.textContent=u?'':'👤'}
 function dialog(p,v){edit=p;pre=v||{};neuFoto=null;fotoWeg=false;$('#dt').textContent=p?'Person bearbeiten':'Person anlegen';
  for(const [f,i] of Object.entries(IDS))$('#'+i).value=p?p[f]:(pre[f]||'');vorschau();
- const az=$('#artzeile');az.hidden=!(pre.partnerVon||pre.kindVon);
+ const az=$('#artzeile');az.hidden=!(pre.partnerVon||pre.kindVon);$('#kindzeile').hidden=!pre.kindMit;
+ if(pre.kindMit){const e=P(pre.kindMit),akt=e.partner.filter(i=>!exArt(pArt(e,P(i)))),ex=e.partner.filter(i=>exArt(pArt(e,P(i)))),rest=D.p.filter(x=>x.id!==e.id&&!e.partner.includes(x.id)),o=x=>`<option value="${x.id}">${esc(fullName(x))}</option>`;
+  $('#zweit').innerHTML='<option value="">kein zweiter Elternteil</option>'+[...akt,...ex].map(i=>o(P(i))).join('')+(rest.length?'<optgroup label="andere Personen">'+rest.map(o).join('')+'</optgroup>':'');
+  $('#zweit').value=akt.length===1?akt[0]:'';$('#art1').innerHTML=$('#art2').innerHTML=optArt(ART_E,'leiblich')}
  if(pre.partnerVon){$('#artlabel').textContent='Art der Beziehung';$('#artsel').innerHTML=optArt(ART_P,'verheiratet')}
  if(pre.kindVon){$('#artlabel').textContent='Verwandtschaft zum Kind';$('#artsel').innerHTML=optArt(ART_E,'leiblich')}
  $('#dlg').showModal()}
@@ -480,7 +502,8 @@ $('#foto').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)
 $('#fotoweg').onclick=()=>{neuFoto=null;fotoWeg=true;vorschau()};
 $('#f').onsubmit=async e=>{if(e.submitter.value!=='ok')return;
  const v={};for(const [f,i] of Object.entries(IDS))v[f]=$('#'+i).value.trim();if(!v.vorname)return;
- let q=edit,mit=[];if(edit)Object.assign(edit,v);else{const {partnerVon,kindVon,...rest}=pre;q=neuePerson({...rest,...v});
+ let q=edit,mit=[];if(edit)Object.assign(edit,v);else{const {partnerVon,kindVon,kindMit,...rest}=pre;q=neuePerson({...rest,...v});
+  if(kindMit){const z=$('#zweit').value;q.eltern=[kindMit];q.eltern_art[kindMit]=$('#art1').value;if(z){q.eltern.push(z);q.eltern_art[z]=$('#art2').value}}
   const art=$('#artsel').value;
   if(partnerVon){const a=P(partnerVon);link(a,q,art);mit=[a]}
   if(kindVon){const c=P(kindVon);if(['leiblich','adoptiv'].includes(art)&&bioAnzahl(c)>=2){D.p=D.p.filter(x=>x!==q);alert('Dieses Kind hat schon zwei leibliche oder adoptierte Elternteile. Lege den Elternteil als „Stief“ an.');return}c.eltern.push(q.id);c.eltern_art[q.id]=art;mit=[c]}}

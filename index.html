@@ -59,6 +59,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 440px;gap:16px;padding:16p
 .karte:hover{transform:translateY(-3px);border-color:var(--brand2)}
 .karte.tot{background:var(--card-dead)}
 .karte.sel{border-color:var(--acc);box-shadow:0 0 0 4px color-mix(in srgb,var(--acc) 30%,transparent),var(--shadow)}
+#canvas .karte.pfad{border-color:var(--pfad,var(--acc));box-shadow:0 0 0 3px color-mix(in srgb,var(--pfad,var(--acc)) 45%,transparent),var(--shadow)}.karte.fern{opacity:.4;filter:grayscale(.7)}.karte.fern:hover{opacity:.85}
 .karte.dim{opacity:.28}.karte.hit{border-color:var(--brand2);box-shadow:0 0 0 4px color-mix(in srgb,var(--brand2) 35%,transparent)}
 .karte .t{min-width:0}
 .karte b{display:block;font-weight:650;font-size:15px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -69,6 +70,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 440px;gap:16px;padding:16p
 .av.sm{width:34px;height:34px;font-size:13px}
 .sym{font-family:var(--serif);font-weight:700;color:var(--ink)}
 .banner{position:absolute;left:14px;top:14px;z-index:5;display:flex;align-items:center;gap:10px;padding:8px 8px 8px 16px;border-radius:999px;background:color-mix(in srgb,var(--surface) 88%,transparent);backdrop-filter:blur(8px);border:1px solid var(--acc);box-shadow:var(--shadow);font-size:14px}
+@media(min-width:901px){.banner{top:auto;bottom:14px}body #stage:has(#banner:not([hidden]))::after{display:none}}
 .zoom{position:absolute;right:14px;bottom:14px;display:flex;flex-direction:column;gap:6px;z-index:5}
 .zoom button{width:38px;height:38px;border-radius:12px;border:1px solid var(--line);background:color-mix(in srgb,var(--surface) 85%,transparent);backdrop-filter:blur(8px);font-size:18px;box-shadow:var(--shadow)}
 .leer{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--mut);padding:30px}
@@ -153,13 +155,14 @@ select#design{width:auto;padding:8px 12px;border-radius:12px;background:var(--su
 #canvas.v-rund .karte b{white-space:normal;font-size:13px}
 #canvas.v-rund .karte small{white-space:normal;font-size:11.5px}
 #canvas.v-rund .karte:hover{transform:none}
+#canvas.v-rund .karte.pfad{border-color:transparent;box-shadow:none}#canvas.v-rund .karte.pfad .av{box-shadow:0 0 0 3px var(--acc)}
 #canvas.v-rund .karte.sel{border-color:transparent;box-shadow:none}
-#canvas.v-rund .karte.sel .av{box-shadow:0 0 0 4px var(--acc)}
+#canvas.v-rund .karte.sel .av{box-shadow:0 0 0 7px var(--acc)}
 #canvas.v-rund .karte.sel b{color:var(--brand)}
 #canvas.v-rund .paar{gap:46px}
 #canvas.v-rund .gen{margin-bottom:96px}
 /* Ornament: taupe, helle Linien, Fotokarten */
-body[data-theme=ornament]{--bg:#e8e0dc;--surface:#f5f0ed;--surface2:#ebe3df;--ink:#3e3431;--mut:#7d6e69;--line:#d4c8c2;--brand:#7a6660;--brand2:#9c8680;--brand-ink:#fff;--acc:#c9a88f;--card:#e9dcd5;--card-dead:#d9ccc5;--pl:#f3e9e3;--tl:#f3e9e3}
+body[data-theme=ornament]{--pfad:#ffcf6b;--bg:#e8e0dc;--surface:#f5f0ed;--surface2:#ebe3df;--ink:#3e3431;--mut:#7d6e69;--line:#d4c8c2;--brand:#7a6660;--brand2:#9c8680;--brand-ink:#fff;--acc:#c9a88f;--card:#e9dcd5;--card-dead:#d9ccc5;--pl:#f3e9e3;--tl:#f3e9e3}
 body[data-theme=ornament] #stage{background-color:#a99f9c;background-image:var(--muster);background-size:520px;background-position:center;border-color:#8f8581}
 body[data-theme=ornament] .karte{background:#e6d9d2;border:1.5px solid #f4eae4;border-radius:10px;color:#3a2f2c;box-shadow:0 4px 14px #0004}
 body[data-theme=ornament] .karte small{color:#6d5e58}.karte .beruf{color:inherit}
@@ -368,8 +371,10 @@ function sichtbar(){if(!linie||!sel||!P(sel))return D.p;const s=new Set();
  const auf=id=>{if(s.has(id)||!P(id))return;s.add(id);P(id).eltern.forEach(auf)};
  const ab=id=>{if(s.has(id)&&id!==sel)return;s.add(id);kinder(id).forEach(k=>ab(k.id))};
  auf(sel);ab(sel);P(sel).partner.forEach(auf);[...s].forEach(id=>P(id).partner.forEach(q=>s.add(q)));return D.p.filter(p=>s.has(p.id))}
-function banner(){const b=$('#banner');b.hidden=!(linie&&sel&&P(sel));if(b.hidden)return;
- b.innerHTML=`<span>Direkte Linie von <b>${esc(rufName(P(sel)))}</b></span><button class="btn s p" id="alle">Ganzen Baum zeigen</button>`;$('#alle').onclick=()=>{linie=false;render(true)}}
+function banner(){const b=$('#banner'),p=sel&&P(sel);b.hidden=!p;if(!p)return;
+ b.innerHTML=linie?`<span>Direkte Linie von <b>${esc(rufName(p))}</b></span><button class="btn s p" id="alle">Ganzen Baum zeigen</button>`
+  :`<span>DNA-Pfad von <b>${esc(rufName(p))}</b><br><small>Blass: keine gemeinsame DNA</small></span><button class="btn s" id="alle">Aufheben</button>`;
+ $('#alle').onclick=()=>{if(linie){linie=false;render(true)}else{sel=null;render()}}}
 // Kinder möglichst mittig unter die Eltern setzen (Eltern über den Kindern, Paare als Einheit)
 function pav(y){const b=[];y.forEach(v=>{b.push({s:v,n:1});while(b.length>1&&b[b.length-2].s/b[b.length-2].n>b[b.length-1].s/b[b.length-1].n){const t=b.pop();b[b.length-1].s+=t.s;b[b.length-1].n+=t.n}});const r=[];b.forEach(x=>{for(let i=0;i<x.n;i++)r.push(x.s/x.n)});return r}
 function layout(GU){const T=THEMES[design],w={quer:226,hoch:152,rund:132}[T.v],pg={quer:34,hoch:30,rund:46}[T.v],gap=T.v==='rund'?56:44;
@@ -389,7 +394,7 @@ function layout(GU){const T=THEMES[design],w={quer:226,hoch:152,rund:132}[T.v],p
  gs.forEach(g=>{let x=0;GU[g].forEach(u=>{u.left=Math.max(u.left,x);x=u.left+uw(u)+gap})});
  runde(10);
  const mn=Math.min(...gs.flatMap(g=>GU[g].map(u=>u.left)),0);gs.forEach(g=>GU[g].forEach(u=>u.left-=mn));return{w,pg}}
-function render(fit){banner();
+function render(fit){
  const L=sichtbar(),m=ebenen(L),gens={};L.forEach(p=>(gens[m[p.id]]=gens[m[p.id]]||[]).push(p));
  const pos={},GU={},LAB={};let h='';
  Object.keys(gens).map(Number).sort((a,b)=>a-b).forEach(g=>{
@@ -419,17 +424,30 @@ function render(fit){banner();
 function linien(){const c=$('#canvas'),s=$('#svg');if(!s)return;s.setAttribute('width',c.offsetWidth);s.setAttribute('height',c.offsetHeight);
  const r=c.getBoundingClientRect(),k=V.k,box=id=>{const e=document.getElementById('k'+id);if(!e)return null;const q=e.getBoundingClientRect(),av=e.querySelector('.av'),qa=av?av.getBoundingClientRect():q;return{x:(q.left-r.left)/k+q.width/k/2,t:(q.top-r.top)/k,b:(q.bottom-r.top)/k,l:(q.left-r.left)/k,r:(q.right-r.left)/k,m:(qa.top-r.top)/k+qa.height/k/2}};
  let l='';const done=new Set();
+ const mitDna=(svg,pfad,blut)=>!DNA?svg:pfad?`<g data-pfad>${svg}</g>`:blut?svg:`<g opacity=".3">${svg}</g>`;
  D.p.forEach(a=>a.partner.forEach(id=>{const key=[a.id,id].sort().join();if(done.has(key))return;done.add(key);const q=P(id),A=box(a.id),B=box(id);if(!q||!A||!B||Math.abs(A.m-B.m)>4)return;
   const Lr=A.x<B.x?[A,B]:[B,A],art=pArt(a,q),ex=exArt(art),mx=(Lr[0].r+Lr[1].l)/2,my=Lr[0].m,sym=art==='verheiratet'?'⚭':art==='geschieden'?'⚮':'';
-  l+=`<path d="M${Lr[0].r} ${my}H${Lr[1].l}" stroke="${ex?'var(--mut)':'var(--pl,var(--acc))'}" stroke-width="3" stroke-linecap="round" fill="none" ${ex?'stroke-dasharray="6 5"':''}/>`;
-  if(sym)l+=`<circle cx="${mx}" cy="${my}" r="11" fill="var(--surface)" stroke="${ex?'var(--mut)':'var(--pl,var(--acc))'}" stroke-width="1.5"/><text x="${mx}" y="${my+4.5}" text-anchor="middle" font-size="16" fill="var(--ink)">${sym}</text>`}));
+  let pl=`<path d="M${Lr[0].r} ${my}H${Lr[1].l}" stroke="${ex?'var(--mut)':'var(--pl,var(--acc))'}" stroke-width="3" stroke-linecap="round" fill="none" ${ex?'stroke-dasharray="6 5"':''}/>`;
+  if(sym)pl+=`<circle cx="${mx}" cy="${my}" r="11" fill="var(--surface)" stroke="${ex?'var(--mut)':'var(--pl,var(--acc))'}" stroke-width="1.5"/><text x="${mx}" y="${my+4.5}" text-anchor="middle" font-size="16" fill="var(--ink)">${sym}</text>`;l+=mitDna(pl,false,DNA?.blut.has(a.id)||DNA?.blut.has(id))}));
  const T=THEMES[design],kurve=(x,y,cx,ct,st)=>{const d=(ct-y)/2;return T.linien==='ortho'?`<path d="M${x} ${y}V${y+d}H${cx}V${ct}" fill="none" stroke-linecap="round" stroke-linejoin="round" ${st}/>`:`<path d="M${x} ${y}C${x} ${y+d},${cx} ${ct-d},${cx} ${ct}" fill="none" stroke-linecap="round" ${st}/>`};
  D.p.forEach(ch=>{const cp=box(ch.id);if(!cp)return;
   const bio=ch.eltern.filter(i=>istBio(ch,i)),ps=bio.map(box).filter(Boolean);
   if(bio.length===1&&ps.length===1){const par=P(bio[0]),cur=par.partner.filter(q=>!ch.eltern.includes(q)&&!exArt(pArt(par,P(q))));if(cur.length===1){const B=box(cur[0]);if(B&&Math.abs(B.m-(box(par.id).m))<4)ps.push(B)}}
-  if(ps.length){const x=ps.reduce((a,p)=>a+p.x,0)/ps.length,y=Math.max(...ps.map(p=>p.b));const f=T.farbig?`hsl(${famHue(P(bio[0]||ch.id))} 58% 52%)`:'var(--tl,var(--tree-line))';l+=kurve(x,y,cp.x,cp.t,`stroke="${f}" stroke-width="${T.breite}"`)}
+  if(ps.length){const x=ps.reduce((a,p)=>a+p.x,0)/ps.length,y=Math.max(...ps.map(p=>p.b));const f=T.farbig?`hsl(${famHue(P(bio[0]||ch.id))} 58% 52%)`:'var(--tl,var(--tree-line))';const leib=i=>eArt(ch,i)==='leiblich',erbt=k=>DNA&&DNA[k].has(ch.id)&&bio.some(i=>leib(i)&&DNA[k].has(i)),pf=erbt('pfad');
+   l+=mitDna(kurve(x,y,cp.x,cp.t,`stroke="${pf?'var(--pfad,var(--acc))':f}" stroke-width="${pf?T.breite+2:T.breite}"`),pf,erbt('blut'))}
   ch.eltern.filter(i=>!istBio(ch,i)).forEach(i=>{const B=box(i);if(B)l+=kurve(B.x,B.b,cp.x,cp.t,`stroke="${(sel===i||sel===ch.id)?'var(--acc)':'var(--mut)'}" stroke-width="${(sel===i||sel===ch.id)?2.6:1.6}" stroke-dasharray="3 6" opacity="${(sel===i||sel===ch.id)?1:.5}"`)})});
  s.innerHTML=l}
+
+// ===== DNA-Pfad: gewählte Person, ihre direkte Linie und alle Blutsverwandten =====
+// Nur leibliche Eltern vererben; Stief, Pflege, Adoption und Heirat zählen nicht.
+let DNA=null;
+function dnaBerechnen(){if(!sel||!P(sel)){DNA=null;return}
+ const leib=c=>c.eltern.filter(i=>eArt(c,i)==='leiblich'),hoch=i=>P(i)?leib(P(i)):[],runter=i=>kinder(i).filter(c=>leib(c).includes(i)).map(c=>c.id);
+ const vor=sammle(sel,hoch),pfad=new Set([sel,...vor,...sammle(sel,runter)]),blut=new Set(pfad);
+ vor.forEach(v=>sammle(v,runter).forEach(i=>blut.add(i)));
+ DNA={pfad,blut}}
+function dnaAnwenden(){dnaBerechnen();document.querySelectorAll('.karte').forEach(e=>{const i=e.dataset.id;
+ e.classList.toggle('sel',i===sel);e.classList.toggle('pfad',!!DNA&&i!==sel&&DNA.pfad.has(i));e.classList.toggle('fern',!!DNA&&!filter.trim()&&!DNA.blut.has(i))});banner()}
 
 // ===== Schwenken und Zoomen =====
 const V={x:0,y:0,k:1};let moved=false;
@@ -453,7 +471,7 @@ function fokus(id){const e=document.getElementById('k'+id);if(!e)return;const st
 
 // ===== Suche =====
 function filterAnwenden(){const f=filter.trim().toLowerCase();document.querySelectorAll('.karte').forEach(e=>{const p=P(e.dataset.id);
- const hit=f&&[fullName(p),p.geburtsname,p.beruf,p.wohnort,p.geburtsort].join(' ').toLowerCase().includes(f);e.classList.toggle('hit',!!hit);e.classList.toggle('dim',!!f&&!hit)})}
+ const hit=f&&[fullName(p),p.geburtsname,p.beruf,p.wohnort,p.geburtsort].join(' ').toLowerCase().includes(f);e.classList.toggle('hit',!!hit);e.classList.toggle('dim',!!f&&!hit)});dnaAnwenden()}
 $('#q').oninput=e=>{filter=e.target.value;filterAnwenden();const f=filter.trim().toLowerCase(),t=$('#treffer');
  const l=f?D.p.filter(p=>[fullName(p),p.geburtsname,p.beruf,p.wohnort].join(' ').toLowerCase().includes(f)).slice(0,8):[];
  t.hidden=!l.length;t.innerHTML=l.map(p=>`<button data-id="${p.id}">${avatar(p,'sm')}<span><b>${esc(rufName(p))}</b><br><span class="hint">${esc([p.beruf,p.wohnort].filter(Boolean).join(' · '))}</span></span></button>`).join('');
@@ -461,7 +479,7 @@ $('#q').oninput=e=>{filter=e.target.value;filterAnwenden();const f=filter.trim()
 document.addEventListener('click',e=>{if(!e.target.closest('.suche'))$('#treffer').hidden=true});
 
 // ===== Personenseite =====
-function waehle(id){if(linie){sel=id;render(true);return}sel=id;requestAnimationFrame(linien);document.querySelectorAll('.karte').forEach(e=>e.classList.toggle('sel',e.dataset.id===id));seite();fokus(id)}
+function waehle(id){if(linie){sel=id;render(true);return}sel=id;dnaAnwenden();requestAnimationFrame(linien);seite();fokus(id)}
 function chips(ids,rolle,p){return ids.length?`<div class="rel">${ids.map(i=>{const q=P(i);if(!q)return '';const art=rolle==='p'?`<select class="art" data-art="p:${i}" title="Art der Beziehung">${optArt(ART_P,pArt(p,q))}</select>`:`<select class="art" data-art="${rolle}:${i}" title="Art der Verwandtschaft">${optArt(ART_E,rolle==='e'?eArt(p,i):eArt(q,p.id))}</select>`;
  return `<span class="chip" data-go="${i}">${avatar(q,'sm')}<span class="n">${esc(rufName(q))}</span>${art}<button class="x" data-del="${rolle}:${i}" title="Verknüpfung lösen" aria-label="Verknüpfung lösen">✕</button></span>`}).join('')}</div>`:'<p class="hint" style="margin:0 0 6px">keine</p>'}
 function kinderBlock(p){return p.partner.map(P).filter(Boolean).map(q=>{

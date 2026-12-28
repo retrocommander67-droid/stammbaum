@@ -113,6 +113,25 @@ with sync_playwright() as pw:
         s.click('#del'); s.wait_for_timeout(200); s.reload(); s.wait_for_selector('.karte')
         pruefe('Demo-Modus speichert', s.locator('.karte').count() == 6 and not s.js)
         s.screenshot(path=str(pathlib.Path(sys.argv[2]) / 'demo.png')) if len(sys.argv) > 2 else None
-    for f in (loeschen, sichern, kreis, beitraege, gleichzeitig, anlegen, netz): fall(f.__name__, f)
+    def dna():
+        s = seite()
+        s.evaluate("""()=>{const n=(id,eltern=[],art={},partner=[])=>L(id,id,{eltern,eltern_art:art,partner});
+          DBT.personen=[n('oma',[],{},['opa']),n('opa',[],{},['oma']),n('vater',['oma','opa'],{},['mutter']),n('mutter',[],{},['vater','stiefvater']),n('stiefvater',[],{},['mutter']),
+           n('tante',['oma','opa'],{},['onkel']),n('onkel',[],{},['tante']),n('cousin',['tante','onkel']),n('ich',['vater','mutter','stiefvater'],{stiefvater:'stief'},['frau']),n('frau',[],{},['ich']),
+           n('halb',['mutter','stiefvater']),n('kind',['ich','frau']),n('adoptiert',['ich','frau'],{ich:'adoptiv',frau:'adoptiv'})];return laden().then(()=>render(true))}""")
+        zeige(s, 'ich'); s.wait_for_timeout(300)
+        menge = lambda k: set(s.eval_on_selector_all('.karte.' + k, 'e=>e.map(x=>x.dataset.id)'))
+        pruefe('Pfad: leibliche Vorfahren und Nachkommen', menge('pfad') == {'oma', 'opa', 'vater', 'mutter', 'kind'})
+        pruefe('Blass: nur wer keine gemeinsame DNA hat', menge('fern') == {'stiefvater', 'onkel', 'frau', 'adoptiert'})
+        pruefe('Hervorgehobene Linien: Vater, ich, Kind', s.locator('#svg [data-pfad]').count() == 3)
+        for d in ('modern', 'ornament', 'natur', 'klar', 'pastell'):
+            s.select_option('#design', d); s.wait_for_timeout(350)
+            pruefe(f'Blasse Karten bleiben sichtbar ({d})', s.eval_on_selector('.karte.fern', 'e=>+getComputedStyle(e).opacity') == .4)
+            if len(sys.argv) > 2: s.locator('#stage').screenshot(path=str(pathlib.Path(sys.argv[2]) / f'dna_{d}.png'))
+        s.fill('#q', 'onkel'); pruefe('Suche hat Vorrang vor dem Abdunkeln', not menge('fern') and 'onkel' not in menge('dim')); s.fill('#q', '')
+        s.evaluate("waehle('frau')"); pruefe('Andere Person, anderer Pfad', menge('pfad') == {'kind'})
+        s.click('#alle'); s.wait_for_timeout(200)
+        pruefe('Aufheben zeigt wieder alle normal', not menge('pfad') | menge('fern') | menge('sel') and not s.is_visible('#banner') and not s.js)
+    for f in (loeschen, sichern, kreis, beitraege, gleichzeitig, anlegen, netz, dna): fall(f.__name__, f)
     b.close()
 print(f'{len(fehler)} Fehler'); sys.exit(bool(fehler))

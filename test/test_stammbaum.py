@@ -1,6 +1,6 @@
 """Prüft index.html gegen eine nachgebaute Datenbank, nie gegen die echte.
 Aufruf: python test/test_stammbaum.py [Pfad zu index.html]"""
-import pathlib, sys
+import json, pathlib, sys
 from playwright.sync_api import sync_playwright
 
 SEITE = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else pathlib.Path(__file__).parent.parent / 'index.html')
@@ -14,7 +14,7 @@ const kopie=x=>JSON.parse(JSON.stringify(x));
 function from(t){let op='select',v,f=()=>true,einzeln=false;const q={select:()=>q,order:()=>q,eq:(k,x)=>{f=r=>r[k]===x;return q},single:()=>{einzeln=true;return q},
  insert:x=>{op='insert';v=x;return q},upsert:x=>{op='upsert';v=x;return q},update:x=>{op='update';v=x;return q},delete:()=>{op='delete';return q},
  then:(j,n)=>Promise.resolve().then(()=>{const T=DBT[t];if(SPERRE===t+':'+op)return{data:null,error:{message:'gesperrt'}};
-  if(op==='select'){const d=kopie(T.filter(f));return{data:einzeln?d[0]:d,error:null}}
+  if(op==='select'){const d=kopie(T.filter(f));return{data:einzeln?d[0]:d,error:null,count:window.ZAHL||d.length}}
   if(op==='insert'){const a=[].concat(v).map(x=>({autor_id:'ich',erstellt_am:new Date().toISOString(),...kopie(x)}));T.push(...a);return{data:a,error:null}}
   if(op==='upsert'){for(const x of v){const i=T.findIndex(r=>r.id===x.id);i<0?T.push(kopie(x)):Object.assign(T[i],kopie(x))}return{data:v,error:null}}
   let z=T.filter(f);const admin=ROLLE==='admin'&&!window.ENTZOGEN;
@@ -22,7 +22,7 @@ function from(t){let op='select',v,f=()=>true,einzeln=false;const q={select:()=>
   if(t==='beitraege')z=z.filter(r=>r.autor_id==='ich'||op==='delete'&&admin);
   if(op==='update')z.forEach(r=>Object.assign(r,kopie(v)));else DBT[t]=T.filter(r=>!z.includes(r));
   return{data:kopie(z),error:null}}).then(j,n)};return q}
-window.supabase={createClient:()=>({from,storage:{from:()=>({createSignedUrls:async()=>({data:[]}),remove:async()=>({}),upload:async()=>({})})},
+window.supabase={createClient:()=>({from,storage:{from:()=>({createSignedUrls:async()=>({data:[]}),remove:async()=>({}),upload:async()=>({}),download:async f=>({data:f==='weg.jpg'?null:new Blob(['bild'],{type:'image/jpeg'})})})},
  auth:{getSession:async()=>({data:{session:{}}}),getUser:async()=>({data:{user:{id:'ich',email:'x'}}}),signOut:async()=>{}}})};
 """
 fehler = []
@@ -62,6 +62,15 @@ with sync_playwright() as pw:
         s = seite(); zeige(s, 'kind'); s.evaluate('window.ENTZOGEN=true'); s.click('#del'); s.wait_for_timeout(200)
         pruefe('Verweigertes Löschen lässt Verknüpfungen heil', P(s, 'enkel')['eltern'] == ['kind'])
         pruefe('Verweigertes Löschen wird gemeldet, Person bleibt sichtbar', len(s.meld) > 1 and s.locator('#kkind').count() == 1)
+    def sichern():
+        s = seite(); s.wait_for_selector('#koma'); s.evaluate("DBT.personen[0].foto_pfad='oma.jpg';DBT.personen[1].foto_pfad='weg.jpg'")
+        with s.expect_download() as d: s.click('#sichern')
+        j = json.loads(pathlib.Path(d.value.path()).read_text('utf-8'))
+        pruefe('Sicherung enthält Personen, Beiträge und Fotos', len(j['personen']) == 4 and len(j['beitraege']) == 2 and j['fotos'] == {'oma.jpg': 'data:image/jpeg;base64,YmlsZA=='})
+        pruefe('Fehlendes Foto wird gemeldet', any('1 Foto' in m for m in s.meld))
+        s.evaluate('window.ZAHL=1500'); s.click('#sichern'); s.wait_for_timeout(300)
+        pruefe('Unvollständige Sicherung bricht ab', any('fehlgeschlagen' in m for m in s.meld) and s.locator('#sichern').is_enabled())
+        s = seite('mitglied'); s.wait_for_selector('#koma'); pruefe('Sicherung nur für Admin', s.locator('#sichern').is_hidden())
     def kreis():
         s = seite(); zeige(s, 'oma'); pruefe('Nachfahren nicht als Eltern wählbar', not {'kind', 'enkel'} & set(werte(s, '#addE')))
         pruefe('Nachfahren nicht als Partner wählbar', not {'kind', 'enkel'} & set(werte(s, '#addP')))
@@ -104,6 +113,6 @@ with sync_playwright() as pw:
         s.click('#del'); s.wait_for_timeout(200); s.reload(); s.wait_for_selector('.karte')
         pruefe('Demo-Modus speichert', s.locator('.karte').count() == 6 and not s.js)
         s.screenshot(path=str(pathlib.Path(sys.argv[2]) / 'demo.png')) if len(sys.argv) > 2 else None
-    for f in (loeschen, kreis, beitraege, gleichzeitig, anlegen, netz): fall(f.__name__, f)
+    for f in (loeschen, sichern, kreis, beitraege, gleichzeitig, anlegen, netz): fall(f.__name__, f)
     b.close()
 print(f'{len(fehler)} Fehler'); sys.exit(bool(fehler))

@@ -129,7 +129,8 @@ label{display:block;margin:10px 0 4px;font-size:13px;color:var(--mut)}
 .lbox h1{font-family:var(--serif);margin:10px 0 18px;font-size:28px}
 
 @media(max-width:900px){
-  main{grid-template-columns:1fr;height:calc(100dvh - 63px);padding:10px}
+  #app:not([hidden]){display:flex;flex-direction:column;height:100dvh}header{flex-wrap:wrap}
+  main{grid-template-columns:1fr;flex:1;height:auto;min-height:0;padding:10px}
   #seite{position:fixed;left:8px;right:8px;bottom:8px;max-height:72dvh;z-index:30;transform:translateY(120%);transition:transform .35s cubic-bezier(.2,.8,.2,1);box-shadow:0 -10px 40px #0006}
   #seite.offen{transform:none}
   #schliessen{display:block;position:absolute;right:10px;top:10px;z-index:2;border:0;background:var(--surface2);width:34px;height:34px;border-radius:50%;font-size:16px}
@@ -206,6 +207,7 @@ body[data-theme=klar] .gen:first-child,body[data-theme=pastell] .gen:first-child
   <select id="design" title="Design" aria-label="Design"><option value="modern">Design: Modern</option><option value="ornament">Design: Ornament</option><option value="natur">Design: Natur</option><option value="klar">Design: Klar</option><option value="pastell">Design: Pastell</option></select>
   <button id="neu" class="btn p">＋ Person</button>
   <button id="beispiel" class="btn" hidden>Beispieldaten</button>
+  <button id="sichern" class="btn" title="Alle Personen, Beiträge und Fotos als Datei herunterladen" hidden>Sicherung</button>
   <button id="logout" class="btn" hidden>Abmelden</button>
 </header>
 <main>
@@ -293,6 +295,17 @@ async function fotoSpeichern(p,blob){
  const pfad=`${p.id}/${uid()}.jpg`,{error}=await sb.storage.from('fotos').upload(pfad,blob,{contentType:'image/jpeg'});
  if(error){fehler(error);return}
  const alt=p.foto_pfad;p.foto_pfad=pfad;await fotosSignieren([p]);if(alt)sb.storage.from('fotos').remove([alt])}
+
+// ===== Sicherung: alle Personen, Beiträge und Fotos in eine Datei =====
+async function sicherung(){
+ // Supabase liefert höchstens 1000 Zeilen ohne Hinweis, deshalb gegen die Gesamtzahl prüfen
+ const alles=async t=>{const {data,error,count}=await sb.from(t).select('*',{count:'exact'});if(error)throw error;if(data.length!==count)throw Error(`nur ${data.length} von ${count} Einträgen aus „${t}“ erhalten`);return data};
+ const s={stand:new Date().toISOString(),personen:D.p,beitraege:[],fotos:{}};let fehlend=0;
+ if(CLOUD){[s.personen,s.beitraege]=await Promise.all([alles('personen'),alles('beitraege')]);
+  for(const {foto_pfad:f} of s.personen)if(f){const {data}=await sb.storage.from('fotos').download(f);if(data)s.fotos[f]=await blobData(data);else fehlend++}}
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(s,null,1)],{type:'application/json'}));
+ a.download=`stammbaum-sicherung-${s.stand.slice(0,10)}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+ if(fehlend)alert(`Achtung: In der Sicherung fehlen ${fehlend} Foto(s).`)}
 
 // ===== Hilfen =====
 const kinder=id=>D.p.filter(x=>x.eltern.includes(id));
@@ -545,7 +558,9 @@ async function start(){$('#login').hidden=true;$('#app').hidden=false;
  if(CLOUD){const {data:{user}}=await sb.auth.getUser();const {data:pr}=await sb.from('profiles').select('*').eq('id',user.id).single();
   ME={id:user.id,name:(pr&&pr.name)||user.email,rolle:(pr&&pr.rolle)||'mitglied'};$('#logout').hidden=false;$('#nutzer').textContent=ME.name}
  else{$('#beispiel').hidden=false;$('#nutzer').textContent='Demo-Modus'}
+ $('#sichern').hidden=ME.rolle!=='admin';
  await laden();designAnwenden();render(true)}
+$('#sichern').onclick=async()=>{const k=$('#sichern');k.disabled=true;try{await sicherung()}catch(x){alert('Sicherung fehlgeschlagen: '+(x.message||x))}finally{k.disabled=false}};
 $('#logout').onclick=async()=>{await sb.auth.signOut();location.reload()};
 $('#lb').onclick=async()=>{const {error}=await sb.auth.signInWithPassword({email:$('#lm').value.trim(),password:$('#lp').value});if(error)$('#le').textContent='Anmeldung fehlgeschlagen.';else start()};
 $('#lp').onkeydown=e=>{if(e.key==='Enter')$('#lb').click()};

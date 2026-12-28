@@ -231,12 +231,12 @@ body[data-theme=klar] .gen:first-child,body[data-theme=pastell] .gen:first-child
 </div>
 <div id="kindzeile" hidden><div class="raster"><div><label>Zweiter Elternteil</label><select id="zweit"></select></div><div><label>Art: Elternteil 1 · Elternteil 2</label><div style="display:flex;gap:6px"><select id="art1"></select><select id="art2"></select></div></div></div></div>
 <div id="artzeile" hidden><label id="artlabel"></label><select id="artsel"></select></div>
-<div class="fuss"><button class="btn" value="x" formnovalidate>Abbrechen</button><button class="btn p" id="ok" value="ok">Speichern</button></div></form></dialog>
+<div class="fuss"><button type="button" class="btn" id="abbr">Abbrechen</button><button class="btn p" id="ok" value="ok">Speichern</button></div></form></dialog>
 
 <script>
 // ===== Backend: Supabase (config.js gefüllt) sonst lokaler Demo-Modus =====
-const CFG=window.STB_CONFIG||{},CLOUD=!!(CFG.SUPABASE_URL&&CFG.SUPABASE_KEY&&window.supabase);
-const sb=CLOUD?supabase.createClient(CFG.SUPABASE_URL,CFG.SUPABASE_KEY):null;
+const CFG=window.STB_CONFIG||{},CLOUD=!!(CFG.SUPABASE_URL&&CFG.SUPABASE_KEY);
+const sb=CLOUD&&window.supabase?supabase.createClient(CFG.SUPABASE_URL,CFG.SUPABASE_KEY):null;
 let ME={id:'local',name:'Gast (Demo)',rolle:'admin'};
 let D={p:[]},sel=null,filter='';
 const $=s=>document.querySelector(s);
@@ -248,9 +248,22 @@ const rufName=p=>[p.vorname,p.nachname].filter(Boolean).join(' ').trim()||'(ohne
 const row=p=>({id:p.id,name:fullName(p),ort:p.geburtsort||'',geboren:p.geboren,gestorben:p.gestorben,vorname:p.vorname,zweitnamen:p.zweitnamen,nachname:p.nachname,geburtsname:p.geburtsname,beruf:p.beruf,geburtsort:p.geburtsort,wohnort:p.wohnort,sterbeort:p.sterbeort,foto_pfad:p.foto_pfad||null,eltern:p.eltern,partner:p.partner,eltern_art:p.eltern_art,partner_art:p.partner_art});
 const saveLocal=()=>localStorage.setItem('stb2',JSON.stringify(D));
 function fehler(e){alert('Speichern fehlgeschlagen: '+(e.message||e))}
-async function sync(...ps){if(!CLOUD)return saveLocal();const {error}=await sb.from('personen').upsert(ps.map(row));if(error)fehler(error)}
-async function syncDel(p){if(!CLOUD)return saveLocal();const {error}=await sb.from('personen').delete().eq('id',p.id);if(error)fehler(error)}
-async function syncBeitrag(p,b){if(!CLOUD)return saveLocal();const {error}=await sb.from('beitraege').insert({id:b.id,person_id:p.id,autor_name:b.autor,text:b.text});if(error)fehler(error)}
+// Verweigert eine Zugriffsregel die Änderung, meldet Supabase keinen Fehler, sondern null Zeilen.
+const getroffen=({data,error})=>{if(error)throw error;if(!data.length)throw Error('Dir fehlt das Recht dafür, oder der Eintrag wurde inzwischen gelöscht.')};
+// Nach einem Fehler neu laden, damit der Baum nur zeigt, was wirklich gespeichert ist.
+async function speichern(fn){if(!CLOUD){saveLocal();return true}try{await fn();return true}catch(e){fehler(e);await laden();render();return false}}
+const BASIS={},merke=r=>BASIS[r.id]=structuredClone(r); // zuletzt bekannter Stand in der Datenbank
+// Nur geänderte Spalten senden, sonst überschreibt ein alter Browser-Tab die Änderungen anderer.
+// shortcut: ändern zwei gleichzeitig dieselbe Spalte, gewinnt der Letzte; Versionsspalte, falls das vorkommt
+const sync=(...ps)=>speichern(async()=>{for(const p of ps){const r=row(p),alt=BASIS[p.id];
+ if(!alt)getroffen(await sb.from('personen').insert(r).select('id'));
+ else{const v=Object.fromEntries(Object.entries(r).filter(([k,x])=>JSON.stringify(x)!==JSON.stringify(alt[k])));if(!Object.keys(v).length)continue;
+  getroffen(await sb.from('personen').update(v).eq('id',p.id).select('id'))}
+ merke(r)}});
+const syncDel=p=>speichern(async()=>getroffen(await sb.from('personen').delete().eq('id',p.id).select('id')));
+const syncBeitrag=(p,b)=>speichern(async()=>getroffen(await sb.from('beitraege').insert({id:b.id,person_id:p.id,autor_name:b.autor,text:b.text}).select('id')));
+const syncBeitragText=b=>speichern(async()=>getroffen(await sb.from('beitraege').update({text:b.text}).eq('id',b.id).select('id')));
+const syncBeitragDel=b=>speichern(async()=>getroffen(await sb.from('beitraege').delete().eq('id',b.id).select('id')));
 function normal(r){const t=(r.name||'').trim(),i=t.lastIndexOf(' ');
   const o={vorname:'',zweitnamen:'',nachname:'',geburtsname:'',beruf:'',geburtsort:r.ort||'',wohnort:'',sterbeort:'',geboren:'',gestorben:'',...r};
   if(!o.vorname&&!o.nachname){o.vorname=i>0?t.slice(0,i):t;o.nachname=i>0?t.slice(i+1):''}
@@ -259,7 +272,9 @@ async function laden(){
  if(!CLOUD){D=JSON.parse(localStorage.getItem('stb2')||'{"p":[]}');D.p=D.p.map(normal);return}
  const [a,b]=await Promise.all([sb.from('personen').select('*'),sb.from('beitraege').select('*').order('erstellt_am')]);
  if(a.error||b.error){fehler(a.error||b.error);return}
- D={p:a.data.map(r=>normal({...r,beitraege:b.data.filter(x=>x.person_id===r.id).map(x=>({id:x.id,autor:x.autor_name,datum:x.erstellt_am.slice(0,10),text:x.text}))}))};
+ D={p:a.data.map(r=>normal({...r,beitraege:b.data.filter(x=>x.person_id===r.id).map(x=>({id:x.id,autor_id:x.autor_id,autor:x.autor_name,datum:x.erstellt_am.slice(0,10),text:x.text}))}))};
+ D.p.forEach(p=>merke(row(p)));
+ D.p.forEach(p=>{p.eltern=p.eltern.filter(P);p.partner=p.partner.filter(P)}); // Verweise auf gelöschte Personen
  await fotosSignieren()}
 
 // ===== Fotos: privat im Storage-Bucket "fotos", nur per signierter URL für Angemeldete =====
@@ -281,6 +296,8 @@ async function fotoSpeichern(p,blob){
 
 // ===== Hilfen =====
 const kinder=id=>D.p.filter(x=>x.eltern.includes(id));
+const sammle=(id,weiter,s=new Set())=>{weiter(id).forEach(i=>{if(!s.has(i)){s.add(i);sammle(i,weiter,s)}});return s};
+const vorfahren=id=>sammle(id,i=>P(i)?.eltern||[]),nachfahren=id=>sammle(id,i=>kinder(i).map(k=>k.id));
 function neuePerson(v){const p=normal({id:uid(),name:'',...v});D.p.push(p);return p}
 const ART_P={partner:'Partner',verheiratet:'verheiratet',geschieden:'geschieden',frueher:'getrennt'},ART_E={leiblich:'leiblich',adoptiv:'adoptiv',stief:'Stief',pflege:'Pflege'};
 const pArt=(a,b)=>a.partner_art[b.id]||'partner',eArt=(c,pid)=>c.eltern_art[pid]||'leiblich';
@@ -444,17 +461,18 @@ function seite(){const el=$('#seite'),b=$('#seitebody'),p=sel&&P(sel);
  if(!p){el.classList.remove('offen');b.innerHTML='<div class="leer-seite"><div><div style="font-size:44px">👆</div><p>Wähle eine Person im Baum, um ihre Seite zu sehen und zu ergänzen.</p></div></div>';return}
  el.classList.add('offen');
  const andere=D.p.filter(x=>x.id!==p.id),opt=f=>'<option value="">Person wählen …</option>'+andere.filter(f).map(x=>`<option value="${x.id}">${esc(fullName(x))}${x.geboren?' ('+esc(x.geboren)+')':''}</option>`).join('');
+ const vor=vorfahren(p.id),nach=nachfahren(p.id); // nicht anbieten, was einen Kreis ergäbe
  const info=[['Beruf',p.beruf],['Wohnort',p.wohnort],['Geburtsort',p.geburtsort],['Sterbeort',p.sterbeort],['Weitere Vornamen',p.zweitnamen]].filter(x=>x[1]);
  b.innerHTML=`<div class="hero">${avatar(p,'xl')}<h2>${esc(fullName(p))}</h2>${p.geburtsname?`<div class="geb">geb. ${esc(p.geburtsname)}</div>`:''}
   <div class="leben">${lebensTxt(p,true).map(x=>`<span class="pill">${x}</span>`).join('')||'<span class="pill hint">keine Lebensdaten</span>'}</div>
   <div class="aktionen"><button class="btn s p" id="ed">✎ Bearbeiten</button><button class="btn s" id="lin">${linie?'Ganzen Baum zeigen':'Nur direkte Linie'}</button>${ME.rolle==='admin'?'<button class="btn s d" id="del">Löschen</button>':''}</div></div>
  <div class="sek">${info.length?`<h3>Zur Person</h3><dl class="info">${info.map(x=>`<dt>${x[0]}</dt><dd>${esc(x[1])}</dd>`).join('')}</dl>`:''}
- <h3>Eltern</h3>${chips(p.eltern,'e',p)}<div class="add"><select id="addE">${opt(x=>!p.eltern.includes(x.id))}</select><select id="artE" style="flex:0 0 100px">${optArt(ART_E,'leiblich')}</select><button class="btn s" id="bE">Verknüpfen</button></div><button class="btn s" id="ne">＋ Neuen Elternteil anlegen</button>
- <h3>Partner</h3>${chips(p.partner,'p',p)}${kinderBlock(p)}<div class="add"><select id="addP">${opt(x=>!p.partner.includes(x.id))}</select><select id="artP" style="flex:0 0 110px">${optArt(ART_P,'partner')}</select><button class="btn s" id="bP">Verknüpfen</button></div><button class="btn s" id="np">＋ Neuen Partner anlegen</button>
- <h3>Kinder</h3>${chips(kinder(p.id).map(k=>k.id),'k',p)}<div class="add"><select id="addK">${opt(x=>!x.eltern.includes(p.id))}</select><select id="artK" style="flex:0 0 100px">${optArt(ART_E,'leiblich')}</select><button class="btn s" id="bK">Verknüpfen</button></div>
+ <h3>Eltern</h3>${chips(p.eltern,'e',p)}<div class="add"><select id="addE">${opt(x=>!p.eltern.includes(x.id)&&!p.partner.includes(x.id)&&!nach.has(x.id))}</select><select id="artE" style="flex:0 0 100px">${optArt(ART_E,'leiblich')}</select><button class="btn s" id="bE">Verknüpfen</button></div><button class="btn s" id="ne">＋ Neuen Elternteil anlegen</button>
+ <h3>Partner</h3>${chips(p.partner,'p',p)}${kinderBlock(p)}<div class="add"><select id="addP">${opt(x=>!p.partner.includes(x.id)&&!vor.has(x.id)&&!nach.has(x.id))}</select><select id="artP" style="flex:0 0 110px">${optArt(ART_P,'partner')}</select><button class="btn s" id="bP">Verknüpfen</button></div><button class="btn s" id="np">＋ Neuen Partner anlegen</button>
+ <h3>Kinder</h3>${chips(kinder(p.id).map(k=>k.id),'k',p)}<div class="add"><select id="addK">${opt(x=>!x.eltern.includes(p.id)&&!p.partner.includes(x.id)&&!vor.has(x.id))}</select><select id="artK" style="flex:0 0 100px">${optArt(ART_E,'leiblich')}</select><button class="btn s" id="bK">Verknüpfen</button></div>
  <button class="btn s" id="nk">＋ Neues Kind anlegen</button>
  <h3>Beschreibung – alle dürfen ergänzen</h3>
- ${p.beitraege.map(x=>`<div class="beitrag">${esc(x.text).replace(/\n/g,'<br>')}<small>${esc(x.autor)} · ${esc(x.datum)}</small></div>`).join('')||'<p class="hint">Noch kein Beitrag. Erzähle, was du über diese Person weißt.</p>'}
+ ${p.beitraege.map(x=>`<div class="beitrag" data-b="${x.id}">${esc(x.text).replace(/\n/g,'<br>')}<small>${esc(x.autor)} · ${esc(x.datum)}</small>${x.autor_id===ME.id?'<button class="btn s" data-be>Ändern</button> ':''}${x.autor_id===ME.id||ME.rolle==='admin'?'<button class="btn s d" data-bl>Löschen</button>':''}</div>`).join('')||'<p class="hint">Noch kein Beitrag. Erzähle, was du über diese Person weißt.</p>'}
  <label>Neuer Beitrag als ${esc(ME.name)}</label><textarea id="bt" rows="3" placeholder="Erinnerungen, Geschichten, Besonderheiten …"></textarea><div style="margin-top:8px"><button class="btn p" id="bb">Beitrag hinzufügen</button></div></div>`;
  b.querySelectorAll('[data-go]').forEach(e=>e.onclick=ev=>{if(ev.target.closest('.x,.art'))return;waehle(e.dataset.go)});
  b.querySelectorAll('[data-del]').forEach(e=>e.onclick=async ev=>{ev.stopPropagation();const [r,i]=e.dataset.del.split(':'),q=P(i);
@@ -467,20 +485,29 @@ function seite(){const el=$('#seite'),b=$('#seitebody'),p=sel&&P(sel);
   else if(r==='e'){if(istBio({eltern_art:{[i]:v}},i)&&!istBio(p,i)&&bioAnzahl(p)>=2){alert('Es gibt schon zwei leibliche oder adoptierte Elternteile.');render();return}p.eltern_art[i]=v;render();await sync(p)}
   else{q.eltern_art[p.id]=v;render();await sync(q)}}});
  $('#ed').onclick=()=>dialog(p);
+ b.querySelectorAll('[data-b]').forEach(e=>{const x=p.beitraege.find(y=>y.id===e.dataset.b),be=e.querySelector('[data-be]'),bl=e.querySelector('[data-bl]');
+  if(be)be.onclick=()=>{e.innerHTML='<textarea rows="4" aria-label="Beitrag ändern"></textarea><button class="btn s p">Speichern</button> <button class="btn s">Abbrechen</button>';
+   const t=e.querySelector('textarea'),[ja,nein]=e.querySelectorAll('button');t.value=x.text;t.focus();nein.onclick=seite;
+   ja.onclick=async()=>{const v=t.value.trim();if(!v)return;x.text=v;if(await syncBeitragText(x))seite()}};
+  if(bl)bl.onclick=async()=>{if(!confirm('Diesen Beitrag löschen?'))return;p.beitraege=p.beitraege.filter(y=>y!==x);if(await syncBeitragDel(x))seite()}});
  b.querySelectorAll('select.kr').forEach(e=>e.onchange=async()=>{const c=P(e.dataset.kind),x=e.dataset.par,v=e.value;
   if(!v){c.eltern=c.eltern.filter(i=>i!==x);delete c.eltern_art[x]}else{if(!c.eltern.includes(x))c.eltern.push(x);c.eltern_art[x]=v}
   if(bioAnzahl(c)>2){alert('Es gibt dann mehr als zwei leibliche oder adoptierte Elternteile. Wähle „Stief“ oder „Pflege“.');await laden();render();return}
   render();await sync(c)});
  b.querySelectorAll('[data-bulk]').forEach(e=>e.onclick=async()=>{const [a,t]=e.dataset.bulk.split(':'),ch=D.p.filter(c=>c.eltern.includes(a)&&!c.eltern.includes(t));ch.forEach(c=>{c.eltern.push(t);c.eltern_art[t]='stief'});render();await sync(...ch)});
  $('#lin').onclick=()=>{linie=!linie;render(true)};
- $('#del')&&($('#del').onclick=async()=>{if(!confirm(rufName(p)+' wirklich löschen?'))return;const ch=[];D.p.forEach(x=>{if(x.eltern.includes(p.id)||x.partner.includes(p.id)){x.eltern=x.eltern.filter(i=>i!==p.id);x.partner=x.partner.filter(i=>i!==p.id);ch.push(x)}});D.p=D.p.filter(x=>x!==p);sel=null;render();if(ch.length)await sync(...ch);await syncDel(p);if(p.foto_pfad&&CLOUD)sb.storage.from('fotos').remove([p.foto_pfad])});
+ $('#del')&&($('#del').onclick=async()=>{if(!confirm(rufName(p)+' wirklich löschen?'))return;
+  if(!await syncDel(p))return; // zuerst die Person: scheitert das, bleiben alle Verknüpfungen erhalten
+  const ch=D.p.filter(x=>x.eltern.includes(p.id)||x.partner.includes(p.id));
+  ch.forEach(x=>{x.eltern=x.eltern.filter(i=>i!==p.id);x.partner=x.partner.filter(i=>i!==p.id);delete x.eltern_art[p.id];delete x.partner_art[p.id]});
+  D.p=D.p.filter(x=>x!==p);sel=null;render();await sync(...ch);if(p.foto_pfad&&CLOUD)sb.storage.from('fotos').remove([p.foto_pfad])});
  $('#bE')&&($('#bE').onclick=async()=>{const v=$('#addE').value,a=$('#artE').value;if(!v)return;if(['leiblich','adoptiv'].includes(a)&&bioAnzahl(p)>=2){alert('Es gibt schon zwei leibliche oder adoptierte Elternteile. Wähle „Stief“ oder „Pflege“.');return}p.eltern.push(v);p.eltern_art[v]=a;render();await sync(p)});
  $('#bP').onclick=async()=>{const v=$('#addP').value;if(v){link(p,P(v),$('#artP').value);render();await sync(p,P(v))}};
  $('#bK').onclick=async()=>{const v=$('#addK').value,a=$('#artK').value,c=P(v);if(!v)return;if(['leiblich','adoptiv'].includes(a)&&bioAnzahl(c)>=2){alert('Dieses Kind hat schon zwei leibliche oder adoptierte Elternteile. Wähle „Stief“ oder „Pflege“.');return}c.eltern.push(p.id);c.eltern_art[p.id]=a;render();await sync(c)};
  $('#np').onclick=()=>dialog(null,{partnerVon:p.id});
  $('#ne')&&($('#ne').onclick=()=>dialog(null,{kindVon:p.id,nachname:''}));
  $('#nk').onclick=()=>dialog(null,{kindMit:p.id,nachname:p.nachname});
- $('#bb').onclick=async()=>{const t=$('#bt').value.trim();if(!t)return;const x={id:uid(),autor:ME.name,datum:new Date().toISOString().slice(0,10),text:t};p.beitraege.push(x);seite();await syncBeitrag(p,x)}}
+ $('#bb').onclick=async()=>{const t=$('#bt').value.trim();if(!t)return;const x={id:uid(),autor_id:ME.id,autor:ME.name,datum:new Date().toISOString().slice(0,10),text:t};p.beitraege.push(x);seite();if(!await syncBeitrag(p,x)&&$('#bt'))$('#bt').value=t}}
 $('#schliessen').onclick=()=>$('#seite').classList.remove('offen');
 
 // ===== Dialog Person anlegen/bearbeiten =====
@@ -509,6 +536,7 @@ $('#f').onsubmit=async e=>{if(e.submitter.value!=='ok')return;
   if(kindVon){const c=P(kindVon);if(['leiblich','adoptiv'].includes(art)&&bioAnzahl(c)>=2){D.p=D.p.filter(x=>x!==q);alert('Dieses Kind hat schon zwei leibliche oder adoptierte Elternteile. Lege den Elternteil als „Stief“ an.');return}c.eltern.push(q.id);c.eltern_art[q.id]=art;mit=[c]}}
  if(neuFoto){await fotoSpeichern(q,neuFoto.blob)}else if(fotoWeg&&q.foto_pfad){const alt=q.foto_pfad;q.foto_pfad=null;if(CLOUD)sb.storage.from('fotos').remove([alt])}
  render(!edit);await sync(q,...mit);if(!edit&&!mit.length)setTimeout(()=>waehle(q.id),50)};
+$('#abbr').onclick=()=>$('#dlg').close();
 $('#neu').onclick=()=>dialog(null,{});
 $('#beispiel').onclick=()=>{if(!D.p.length||confirm('Vorhandene Daten ersetzen?'))beispiel()};
 
@@ -521,5 +549,7 @@ async function start(){$('#login').hidden=true;$('#app').hidden=false;
 $('#logout').onclick=async()=>{await sb.auth.signOut();location.reload()};
 $('#lb').onclick=async()=>{const {error}=await sb.auth.signInWithPassword({email:$('#lm').value.trim(),password:$('#lp').value});if(error)$('#le').textContent='Anmeldung fehlgeschlagen.';else start()};
 $('#lp').onkeydown=e=>{if(e.key==='Enter')$('#lb').click()};
-(async()=>{if(!CLOUD)return start();const {data:{session}}=await sb.auth.getSession();if(session)start();else $('#login').hidden=false})();
+(async()=>{if(!CLOUD)return start();
+ if(!sb){$('#login').hidden=false;$('#lb').disabled=true;$('#le').textContent='Keine Verbindung zum Server. Bitte Internet prüfen und die Seite neu laden.';return}
+ const {data:{session}}=await sb.auth.getSession();if(session)start();else $('#login').hidden=false})();
 </script></body></html>
